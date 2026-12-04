@@ -125,23 +125,22 @@ Der Fühler im Innengerät sitzt meist oben unter der Decke und misst oft ein pa
 
 ## 6. Fensterkontakte
 
-Im Formular unter „Fensterkontakte“ einen oder mehrere Kontakte eintragen und die Wartezeit einstellen (Standard 60 Sekunden). „Steuerung freigeben“ muss angehakt sein.
+Im Formular unter „Fensterkontakte“ einen oder mehrere Kontakte eintragen (zwei Listen, siehe unten) und die Wartezeit einstellen (Standard 60 Sekunden). „Steuerung freigeben“ muss angehakt sein.
 
 - **Ein Fenster geht auf:** Nach der Wartezeit schaltet das Modul das Klimagerät aus – wenn es läuft. Wird das Fenster vorher geschlossen, passiert nichts.
 - **Alle Fenster wieder zu:** Das Klimagerät geht wieder an, aber nur, wenn das Modul es ausgeschaltet hat. Betriebsart und Temperatur behält das Gerät selbst.
 - **Bei offenem Fenster von Hand eingeschaltet:** Das Modul lässt es an, bis alle Fenster einmal zu waren.
-- **Kontaktarten – Spalte „Offen bei Wert“:** Bei normalen Kontakten leer lassen: `true` oder eine Zahl über 0 bedeutet offen (Texte wie „offen“/„gekippt“ ebenso). Meldet ein Kontakt anders, trägst du die Werte ein, die „offen“ bedeuten, mit Komma getrennt:
+- **Ja/Nein-Kontakte** (Boolean, z. B. KNX): in die erste Liste. `true` = offen; meldet ein Kontakt `true` = zu, „Umgekehrt“ anhaken. Hat ein Fenster bei KNX zwei Kontakte („offen“ und „gekippt“): Soll gekippt mit abschalten, beide eintragen, sonst nur „offen“.
+- **Kontakte mit mehreren Zuständen** (Zahl oder Text, z. B. Homematic-Drehgriff): in die zweite Liste. Unter „Offen bei Wert“ die Werte eintragen, die „offen“ bedeuten, mit Komma getrennt:
 
   | Kontakt | Offen bei Wert |
   |---|---|
-  | Ja/Nein, `true` = offen | *(leer)* |
-  | Ja/Nein, `true` = zu | `false` |
-  | Drehgriff 0 zu / 1 gekippt / 2 offen, gekippt soll mit abschalten | *(leer)* oder `1,2` |
-  | Drehgriff 0 zu / 1 gekippt / 2 offen, nur ganz offen schaltet ab | `2` |
-  | Gerät mit 1 zu / 2 gekippt / 3 offen | `3` bzw. `2,3` |
+  | 0 zu / 1 gekippt / 2 offen, gekippt soll mit abschalten | *(leer)* oder `1,2` |
+  | 0 zu / 1 gekippt / 2 offen, nur ganz offen schaltet ab | `2` |
+  | 1 zu / 2 gekippt / 3 offen | `3` bzw. `2,3` |
   | Text „Offen“/„Gekippt“/„Geschlossen“ | `offen` bzw. `offen,gekippt` |
 
-  Bei KNX hat ein Fenster oft zwei Ja/Nein-Kontakte („offen“ und „gekippt“): Soll gekippt mit abschalten, beide eintragen, sonst nur „offen“.
+  Leer = jede Zahl über 0 (bzw. ein Text wie „offen“/„gekippt“) gilt als offen.
 - Die Variable „Fenster offen“ zeigt den Zustand aller Kontakte zusammen.
 
 ## 7. Energie-Manager von Symcon

@@ -84,14 +84,10 @@
                     "caption": "A window opens → after the waiting time the air conditioner is switched off. All windows closed → it is switched on again, but only if the module switched it off. Requires \"Allow control\"."
                 },
                 {
-                    "type": "Label",
-                    "caption": "\"Open at value\": leave empty for normal contacts (true or a number above 0 = open). Otherwise enter the value(s) that mean open, separated by commas – e.g. 2 (rotary handle 0 closed / 1 tilted / 2 open, only fully open switches off), 1,2 (tilted or open), 3 (device with 1 closed / 2 tilted / 3 open), false (contact reports true = closed) or offen,gekippt for texts."
-                },
-                {
                     "type": "List",
                     "name": "WindowContacts",
-                    "caption": "Window contacts",
-                    "rowCount": 4,
+                    "caption": "Yes/no contacts",
+                    "rowCount": 3,
                     "add": true,
                     "delete": true,
                     "columns": [
@@ -103,16 +99,50 @@
                             "edit": {
                                 "type": "SelectVariable",
                                 "validVariableTypes": [
-                                    0,
+                                    0
+                                ]
+                            }
+                        },
+                        {
+                            "caption": "Reversed (true = closed)",
+                            "name": "Inverted",
+                            "width": "220px",
+                            "add": false,
+                            "edit": {
+                                "type": "CheckBox"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Contacts with several states (number or text), e.g. a rotary handle 0 = closed / 1 = tilted / 2 = open: under \"Open at value\" enter the value(s) that mean open, separated by commas – e.g. 2 (only fully open switches off), 1,2 (tilted or open) or offen,gekippt for texts. Empty = any number above 0 counts as open."
+                },
+                {
+                    "type": "List",
+                    "name": "WindowValueContacts",
+                    "caption": "Contacts with several states",
+                    "rowCount": 3,
+                    "add": true,
+                    "delete": true,
+                    "columns": [
+                        {
+                            "caption": "Variable",
+                            "name": "VariableID",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable",
+                                "validVariableTypes": [
                                     1,
                                     3
                                 ]
                             }
                         },
                         {
-                            "caption": "Open at value (empty = automatic)",
+                            "caption": "Open at value",
                             "name": "OpenValues",
-                            "width": "300px",
+                            "width": "220px",
                             "add": "",
                             "edit": {
                                 "type": "ValidationTextBox"

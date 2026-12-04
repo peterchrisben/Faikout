@@ -83,7 +83,8 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterPropertyBoolean('AllowControl', false);
         $this->RegisterPropertyInteger('RoomSensor', 0);
         $this->RegisterPropertyInteger('RoomSensorTimeout', 30);
-        $this->RegisterPropertyString('WindowContacts', '[]');
+        $this->RegisterPropertyString('WindowContacts', '[]');      // yes/no contacts: VariableID, Inverted
+        $this->RegisterPropertyString('WindowValueContacts', '[]'); // contacts with several states: VariableID, OpenValues
         $this->RegisterPropertyInteger('WindowDelay', 60);
 
         // Same name as in Kris' module, so a known device ID is kept on update
@@ -1105,22 +1106,33 @@ class FaikoutDaikin extends IPSModule
 
     /**
      * Selected window contacts that exist: [['id' => …, 'open' => [values meaning open] or [] = automatic], …]
-     * Column "OpenValues": comma separated, e.g. "2", "1,2", "false", "offen,gekippt"; empty = automatic.
+     * Yes/no contacts: "Inverted" → open when false. Contacts with several states: column "OpenValues",
+     * comma separated (e.g. "2", "1,2", "offen,gekippt"); empty = any number above 0 / "open" texts.
      */
     private function WindowContacts(): array
     {
-        $rows = json_decode($this->ReadPropertyString('WindowContacts'), true);
         $contacts = [];
-        foreach (is_array($rows) ? $rows : [] as $row) {
-            $id = (int) ($row['VariableID'] ?? 0);
-            if ($id <= 0 || !IPS_VariableExists($id)) {
-                continue;
-            }
-            $text = (string) ($row['OpenValues'] ?? (!empty($row['Inverted']) ? 'false' : ''));
-            $values = array_values(array_filter(array_map(fn ($v) => strtolower(trim($v)), preg_split('/[,;]/', $text)), 'strlen'));
-            $contacts[] = ['id' => $id, 'open' => $values];
+        foreach ($this->ListRows('WindowContacts') as $row) {
+            // "OpenValues" = false/0 comes from an early Build 6 form and means the same as "Inverted"
+            $inverted = !empty($row['Inverted']) || in_array(strtolower(trim((string) ($row['OpenValues'] ?? ''))), ['false', '0'], true);
+            $contacts[] = ['id' => (int) $row['VariableID'], 'open' => $inverted ? ['false'] : []];
+        }
+        foreach ($this->ListRows('WindowValueContacts') as $row) {
+            $values = preg_split('/[,;]/', (string) ($row['OpenValues'] ?? ''));
+            $values = array_values(array_filter(array_map(fn ($v) => strtolower(trim($v)), $values), 'strlen'));
+            $contacts[] = ['id' => (int) $row['VariableID'], 'open' => $values];
         }
         return $contacts;
+    }
+
+    /** Rows of a list property whose variable exists */
+    private function ListRows(string $property): array
+    {
+        $rows = json_decode($this->ReadPropertyString($property), true);
+        return array_values(array_filter(is_array($rows) ? $rows : [], function ($row) {
+            $id = (int) ($row['VariableID'] ?? 0);
+            return $id > 0 && IPS_VariableExists($id);
+        }));
     }
 
     private function WindowOpen(): bool

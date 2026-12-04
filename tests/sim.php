@@ -596,7 +596,8 @@ receive($w, 'state/WinAC/status', $plain);
 sent($w);
 $c1 = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'Fenster links');
 $c2 = Stub_CreateVariable(VARIABLETYPE_INTEGER, 0, 'Fenster rechts (Drehgriff)');
-prop($w, 'WindowContacts', json_encode([['VariableID' => $c1, 'Inverted' => false], ['VariableID' => $c2, 'Inverted' => false]]));
+IPS_SetProperty($w, 'WindowValueContacts', json_encode([['VariableID' => $c2, 'OpenValues' => '']]));
+prop($w, 'WindowContacts', json_encode([['VariableID' => $c1, 'Inverted' => false]]));
 check('Fensterkontakte als Referenz', in_array($c1, refs($w), true) && in_array($c2, refs($w), true));
 check('Fenster-Variable angelegt: zu', val($w, 'window_open') === false);
 check('Fenster zu: nichts gesendet', !in_array('command/WinAC', sent($w), true));
@@ -644,7 +645,8 @@ check('von Hand: alle zu → nichts geschaltet, wieder scharf', sent($w) === [] 
 
 // reversed contact, no waiting time
 $c3 = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, true, 'Kontakt true = zu');
-prop($w, 'WindowContacts', json_encode([['VariableID' => $c3, 'OpenValues' => 'false']]));
+IPS_SetProperty($w, 'WindowValueContacts', '[]');
+prop($w, 'WindowContacts', json_encode([['VariableID' => $c3, 'Inverted' => true]]));
 prop($w, 'WindowDelay', 0);
 sent($w);
 check('umgekehrter Kontakt: true = zu', val($w, 'window_open') === false);
@@ -656,7 +658,8 @@ check('umgekehrt zu: wieder an', commands($w) === [['command/WinAC', ['power' =>
 // rotary handle with three states: 0 closed, 1 tilted, 2 open
 receive($w, 'state/WinAC/status', ['power' => true]);
 $h = Stub_CreateVariable(VARIABLETYPE_INTEGER, 0, 'Drehgriff');
-prop($w, 'WindowContacts', json_encode([['VariableID' => $h, 'OpenValues' => '2']]));
+IPS_SetProperty($w, 'WindowContacts', '[]');
+prop($w, 'WindowValueContacts', json_encode([['VariableID' => $h, 'OpenValues' => '2']]));
 sent($w);
 SetValueInteger($h, 1);
 check('Drehgriff "Offen bei 2": gekippt schaltet nicht', sent($w) === [] && val($w, 'window_open') === false);
@@ -666,7 +669,8 @@ SetValueInteger($h, 1);
 check('Drehgriff: von offen auf gekippt → gilt als zu, wieder an', commands($w) === [['command/WinAC', ['power' => true]]]);
 receive($w, 'state/WinAC/status', ['power' => true]);
 SetValueInteger($h, 0);
-prop($w, 'WindowContacts', json_encode([['VariableID' => $h, 'OpenValues' => '']]));
+IPS_SetProperty($w, 'WindowContacts', '[]');
+prop($w, 'WindowValueContacts', json_encode([['VariableID' => $h, 'OpenValues' => '']]));
 sent($w);
 SetValueInteger($h, 1);
 check('Drehgriff automatisch: gekippt schaltet ab', commands($w) === [['command/WinAC', ['power' => false]]]);
@@ -674,7 +678,8 @@ SetValueInteger($h, 0);
 check('Drehgriff zu → wieder an', commands($w) === [['command/WinAC', ['power' => true]]]);
 receive($w, 'state/WinAC/status', ['power' => true]);
 $t = Stub_CreateVariable(VARIABLETYPE_STRING, 'zu', 'Text-Kontakt');
-prop($w, 'WindowContacts', json_encode([['VariableID' => $t, 'OpenValues' => 'Offen']]));
+IPS_SetProperty($w, 'WindowContacts', '[]');
+prop($w, 'WindowValueContacts', json_encode([['VariableID' => $t, 'OpenValues' => 'Offen']]));
 sent($w);
 SetValueString($t, 'gekippt');
 check('Text "gekippt" mit "Offen bei offen": nichts', sent($w) === []);
@@ -684,23 +689,35 @@ SetValueString($t, 'zu');
 sent($w);
 // device with 1 closed / 2 tilted / 3 open, only fully open counts
 $g = Stub_CreateVariable(VARIABLETYPE_INTEGER, 1, 'Griff 1-2-3');
-prop($w, 'WindowContacts', json_encode([['VariableID' => $g, 'OpenValues' => ' 3 ']]));
+IPS_SetProperty($w, 'WindowContacts', '[]');
+prop($w, 'WindowValueContacts', json_encode([['VariableID' => $g, 'OpenValues' => ' 3 ']]));
 sent($w);
 check('Werte 1/2/3: 1 = zu', val($w, 'window_open') === false);
 SetValueInteger($g, 2);
 check('Werte 1/2/3, offen bei 3: gekippt (2) nichts', val($w, 'window_open') === false && sent($w) === []);
 SetValueInteger($g, 3);
 check('Werte 1/2/3: 3 = offen', val($w, 'window_open') === true);
-prop($w, 'WindowContacts', json_encode([['VariableID' => $g, 'OpenValues' => '2;3']]));
+IPS_SetProperty($w, 'WindowContacts', '[]');
+prop($w, 'WindowValueContacts', json_encode([['VariableID' => $g, 'OpenValues' => '2;3']]));
 SetValueInteger($g, 2);
 check('mehrere Werte (2;3): gekippt zählt', val($w, 'window_open') === true);
 SetValueInteger($g, 1);
 check('mehrere Werte: 1 = zu', val($w, 'window_open') === false);
 sent($w);
+IPS_SetProperty($w, 'WindowValueContacts', '[]');
 $legacy = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, true);
-prop($w, 'WindowContacts', json_encode([['VariableID' => $legacy, 'Inverted' => true]]));
-check('alte Zeile mit "Inverted" wird verstanden', val($w, 'window_open') === false);
-prop($w, 'WindowContacts', json_encode([['VariableID' => $c3, 'OpenValues' => 'false']]));
+prop($w, 'WindowContacts', json_encode([['VariableID' => $legacy, 'OpenValues' => 'false']]));
+check('Zeile aus früher Build-6-Fassung ("OpenValues" false) = umgekehrt', val($w, 'window_open') === false);
+$b1 = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false);
+$i1 = Stub_CreateVariable(VARIABLETYPE_INTEGER, 1);
+IPS_SetProperty($w, 'WindowValueContacts', json_encode([['VariableID' => $i1, 'OpenValues' => '2']]));
+prop($w, 'WindowContacts', json_encode([['VariableID' => $b1, 'Inverted' => false]]));
+check('beide Listen zusammen: Ja/Nein zu + Drehgriff gekippt = zu', val($w, 'window_open') === false);
+SetValueInteger($i1, 2);
+check('beide Listen: Drehgriff offen = offen', val($w, 'window_open') === true && in_array($i1, refs($w), true) && in_array($b1, refs($w), true));
+SetValueInteger($i1, 0);
+IPS_SetProperty($w, 'WindowValueContacts', '[]');
+prop($w, 'WindowContacts', json_encode([['VariableID' => $c3, 'Inverted' => true]]));
 sent($w);
 
 $form = json_decode(file_get_contents(__DIR__ . '/../FaikoutDaikin/form.json'), true);
@@ -715,6 +732,7 @@ check('ohne Freigabe: nichts geschaltet', sent($w) === [] && val($w, 'window_ope
 $form = json_decode(Stub::$instances[$w]->GetConfigurationForm(), true);
 check('ohne Freigabe: Hinweis', findItem($form['elements'], 'WindowInfo')['caption'] === 'Nicht aktiv: oben „Steuerung freigeben“ anhaken.');
 check('ohne Freigabe: keine Warnung im Log', count(array_filter(Stub::$log, fn($l) => str_contains($l, 'konnte nicht schalten'))) === 0);
+IPS_SetProperty($w, 'WindowValueContacts', '[]');
 prop($w, 'WindowContacts', '[]');
 check('keine Kontakte: Fenster-Variable entfernt', vid($w, 'window_open') === 0 && refs($w) === []);
 
