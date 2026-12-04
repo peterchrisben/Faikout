@@ -127,7 +127,6 @@
             "Report interval (seconds)": "Meldeintervall (Sekunden)",
             "These settings are stored in the Faikout itself. \"Live status\" sends every change at once – recommended. Report interval 0 = no regular report.": "Diese Einstellungen liegen im Faikout selbst. „Live-Status“ schickt jede Änderung sofort – empfohlen. Meldeintervall 0 = kein regelmäßiger Bericht.",
             "%s is not a plausible room temperature": "%s ist keine plausible Raumtemperatur",
-            "A window opens → after the waiting time the air conditioner is switched off. All windows closed → it is switched on again, but only if the module switched it off. Contacts: true or a number above 0 = open (tick \"Reversed\" if your contact reports it the other way round). Requires \"Allow control\".": "Ein Fenster geht auf → nach der Wartezeit wird das Klimagerät ausgeschaltet. Alle Fenster zu → es geht wieder an, aber nur, wenn das Modul es ausgeschaltet hat. Kontakte: true oder eine Zahl über 0 = offen (meldet dein Kontakt es umgekehrt, „Umgekehrt“ anhaken). Setzt „Steuerung freigeben“ voraus.",
             "All windows closed – air conditioner switched on again.": "Alle Fenster zu – Klimagerät wieder eingeschaltet.",
             "All windows closed.": "Alle Fenster zu.",
             "Desired room temperature %s – the Faikout regulates with the room sensor.": "Gewünschte Raumtemperatur %s – der Faikout regelt mit dem Raumfühler.",
@@ -136,7 +135,6 @@
             "Not active: tick \"Allow control\" above.": "Nicht aktiv: oben „Steuerung freigeben“ anhaken.",
             "Optional: use a temperature variable from Symcon (e.g. KNX or Homematic) instead of the sensor in the indoor unit, which often sits under the ceiling. The module sends the value to the Faikout every minute; the Faikout then adjusts the setpoint of the air conditioner so that the room reaches the desired temperature.": "Optional: Statt des Fühlers im Innengerät (sitzt oft unter der Decke) eine Temperatur-Variable aus Symcon verwenden, z. B. von KNX oder Homematic. Das Modul schickt den Wert jede Minute an den Faikout; der Faikout stellt dann den Sollwert des Klimageräts so nach, dass der Raum die gewünschte Temperatur erreicht.",
             "Own room temperature sensor": "Eigener Raumtemperatur-Fühler",
-            "Reversed (true = closed)": "Umgekehrt (true = zu)",
             "Room sensor and windows": "Raumfühler und Fenster",
             "Room temperature variable": "Variable Raumtemperatur",
             "Sent at %s: room %s, desired %s": "Gesendet um %s: Raum %s, gewünscht %s",
@@ -161,7 +159,13 @@
             "the room sensor has not sent a value for more than %d minutes": "der Raumfühler hat seit über %d Minuten keinen Wert geschickt",
             "Room sensor sends values again – the Faikout regulates with the room sensor.": "Raumfühler meldet wieder – der Faikout regelt mit dem Raumfühler.",
             "Room sensor: %s – the air conditioner regulates with its own sensor.": "Raumfühler: %s – das Klimagerät regelt mit dem eigenen Fühler.",
-            "Own sensor of the unit: %s.": "Eigener Fühler des Geräts: %s."
+            "Own sensor of the unit: %s.": "Eigener Fühler des Geräts: %s.",
+            "A window opens → after the waiting time the air conditioner is switched off. All windows closed → it is switched on again, but only if the module switched it off. Requires \"Allow control\".": "Ein Fenster geht auf → nach der Wartezeit wird das Klimagerät ausgeschaltet. Alle Fenster zu → es geht wieder an, aber nur, wenn das Modul es ausgeschaltet hat. Setzt „Steuerung freigeben“ voraus.",
+            "Contacts can be true/false, a number (rotary handle: 0 = closed, 1 = tilted, 2 = open) or a text (open/tilted/closed). Under \"Switches off when\" you choose per contact whether a tilted window counts.": "Kontakte können true/false, eine Zahl (Drehgriff: 0 = zu, 1 = gekippt, 2 = offen) oder ein Text (offen/gekippt/zu) sein. Unter „Schaltet ab bei“ wählst du je Kontakt, ob gekippt mitzählt.",
+            "Switches off when": "Schaltet ab bei",
+            "open or tilted": "offen oder gekippt",
+            "fully open only (tilted does not count)": "nur ganz offen (gekippt zählt nicht)",
+            "false (reversed contact)": "false (umgekehrter Kontakt)"
         }
     }
 }

@@ -644,7 +644,7 @@ check('von Hand: alle zu → nichts geschaltet, wieder scharf', sent($w) === [] 
 
 // reversed contact, no waiting time
 $c3 = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, true, 'Kontakt true = zu');
-prop($w, 'WindowContacts', json_encode([['VariableID' => $c3, 'Inverted' => true]]));
+prop($w, 'WindowContacts', json_encode([['VariableID' => $c3, 'Mode' => 2]]));
 prop($w, 'WindowDelay', 0);
 sent($w);
 check('umgekehrter Kontakt: true = zu', val($w, 'window_open') === false);
@@ -652,6 +652,44 @@ SetValueBoolean($c3, false);
 check('Wartezeit 0: sofort aus', commands($w) === [['command/WinAC', ['power' => false]]]);
 SetValueBoolean($c3, true);
 check('umgekehrt zu: wieder an', commands($w) === [['command/WinAC', ['power' => true]]]);
+
+// rotary handle with three states: 0 closed, 1 tilted, 2 open
+receive($w, 'state/WinAC/status', ['power' => true]);
+$h = Stub_CreateVariable(VARIABLETYPE_INTEGER, 0, 'Drehgriff');
+prop($w, 'WindowContacts', json_encode([['VariableID' => $h, 'Mode' => 1]]));
+sent($w);
+SetValueInteger($h, 1);
+check('Drehgriff "nur ganz offen": gekippt schaltet nicht', sent($w) === [] && val($w, 'window_open') === false);
+SetValueInteger($h, 2);
+check('Drehgriff "nur ganz offen": offen schaltet ab', commands($w) === [['command/WinAC', ['power' => false]]] && val($w, 'window_open') === true);
+SetValueInteger($h, 1);
+check('Drehgriff: von offen auf gekippt → gilt als zu, wieder an', commands($w) === [['command/WinAC', ['power' => true]]]);
+receive($w, 'state/WinAC/status', ['power' => true]);
+SetValueInteger($h, 0);
+prop($w, 'WindowContacts', json_encode([['VariableID' => $h, 'Mode' => 0]]));
+sent($w);
+SetValueInteger($h, 1);
+check('Drehgriff "offen oder gekippt": gekippt schaltet ab', commands($w) === [['command/WinAC', ['power' => false]]]);
+SetValueInteger($h, 0);
+check('Drehgriff zu → wieder an', commands($w) === [['command/WinAC', ['power' => true]]]);
+receive($w, 'state/WinAC/status', ['power' => true]);
+$t = Stub_CreateVariable(VARIABLETYPE_STRING, 'zu', 'Text-Kontakt');
+prop($w, 'WindowContacts', json_encode([['VariableID' => $t, 'Mode' => 1]]));
+sent($w);
+SetValueString($t, 'gekippt');
+check('Text "gekippt" mit "nur ganz offen": nichts', sent($w) === []);
+SetValueString($t, 'offen');
+check('Text "offen": schaltet ab', commands($w) === [['command/WinAC', ['power' => false]]]);
+SetValueString($t, 'zu');
+sent($w);
+$legacy = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, true);
+prop($w, 'WindowContacts', json_encode([['VariableID' => $legacy, 'Inverted' => true]]));
+check('alte Zeile mit "Inverted" wird verstanden', val($w, 'window_open') === false);
+prop($w, 'WindowContacts', json_encode([['VariableID' => $c3, 'Mode' => 2]]));
+sent($w);
+
+$form = json_decode(file_get_contents(__DIR__ . '/../FaikoutDaikin/form.json'), true);
+check('Raumfühler: nur Integer/Float wählbar', findItem($form['elements'], 'RoomSensor')['validVariableTypes'] === [1, 2]);
 
 // without approval: shows the window, switches nothing, no error
 prop($w, 'AllowControl', false);

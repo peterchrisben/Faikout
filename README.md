@@ -111,7 +111,7 @@ Die alten werden gelöscht – außer sie werden archiviert.
 
 Der Fühler im Innengerät sitzt meist oben unter der Decke und misst oft ein paar Grad mehr, als es im Raum ist. Mit einem eigenen Fühler regelt der Faikout mit der Temperatur, die man selbst für richtig hält.
 
-**Einrichten:** Im Formular unter „Eigener Raumtemperatur-Fühler“ die Variable mit der Raumtemperatur wählen (Float oder Integer in °C, z. B. von KNX, Homematic oder einem Zigbee-Thermometer), „Änderungen übernehmen“. „Steuerung freigeben“ muss angehakt sein.
+**Einrichten:** Im Formular unter „Eigener Raumtemperatur-Fühler“ die Variable mit der Raumtemperatur wählen (Float oder Integer in °C – andere Typen lassen sich nicht auswählen, z. B. von KNX, Homematic oder einem Zigbee-Thermometer), „Änderungen übernehmen“. „Steuerung freigeben“ muss angehakt sein.
 
 **Was passiert:**
 
@@ -130,7 +130,10 @@ Im Formular unter „Fensterkontakte“ einen oder mehrere Kontakte eintragen un
 - **Ein Fenster geht auf:** Nach der Wartezeit schaltet das Modul das Klimagerät aus – wenn es läuft. Wird das Fenster vorher geschlossen, passiert nichts.
 - **Alle Fenster wieder zu:** Das Klimagerät geht wieder an, aber nur, wenn das Modul es ausgeschaltet hat. Betriebsart und Temperatur behält das Gerät selbst.
 - **Bei offenem Fenster von Hand eingeschaltet:** Das Modul lässt es an, bis alle Fenster einmal zu waren.
-- Kontakte: `true` oder eine Zahl über 0 (z. B. Drehgriff 1 = gekippt, 2 = offen) bedeutet offen. Meldet ein Kontakt es umgekehrt (`true` = zu), in der Liste „Umgekehrt“ anhaken.
+- **Kontaktarten:** Ja/Nein-Kontakte (`true` = offen), Drehgriffe mit drei Zuständen (0 = zu, 1 = gekippt, 2 = offen, z. B. Homematic) oder Texte (offen/gekippt/zu). In der Spalte **„Schaltet ab bei“** wählst du je Kontakt:
+  - **offen oder gekippt** (Standard) – jedes nicht geschlossene Fenster schaltet ab
+  - **nur ganz offen** – ein gekipptes Fenster (1) zählt nicht, erst ganz offen (2)
+  - **false (umgekehrter Kontakt)** – für Kontakte, die `true` = zu melden
 - Die Variable „Fenster offen“ zeigt den Zustand aller Kontakte zusammen.
 
 ## 7. Energie-Manager von Symcon

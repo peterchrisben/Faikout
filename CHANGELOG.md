@@ -6,8 +6,8 @@
 
 #### Neu
 - **Eigener Raumtemperatur-Fühler:** Eine Temperatur-Variable aus Symcon kann den Fühler im Innengerät ersetzen. Das Modul schickt Raum- und Wunschtemperatur jede Minute und bei Änderung an den Faikout (`command/<host>/control`), der Faikout stellt den Sollwert des Geräts selbst nach. „Solltemperatur“ ist dann die gewünschte Raumtemperatur, neu ist „Sollwert am Gerät“ (`status_unit_temp`). Bei aktiver Faikout-Automatik folgt die Wunschtemperatur deren Solltemperatur. Einstellbar, wie oft der Fühler spätestens meldet (Standard 30 Minuten): Kommt in der Zeit kein Wert oder ein unplausibler, regelt das Klimagerät sofort wieder mit dem eigenen Fühler auf die Wunschtemperatur (Warnung im Meldungsfenster), bis der Fühler wieder meldet. Setzt „Steuerung freigeben“ voraus.
-- **Fensterkontakte:** Fenster offen → nach der Wartezeit (Standard 60 s) aus; alle Fenster zu → wieder an, wenn das Modul ausgeschaltet hat. Von Hand bei offenem Fenster eingeschaltet bleibt an, bis alle Fenster zu waren. Kontakte als Boolean, Zahl (Drehgriff) oder Text, je Kontakt umkehrbar. Neue Variable „Fenster offen“ (`window_open`). Setzt „Steuerung freigeben“ voraus.
-- Fühler und Kontakte werden als Referenz angemeldet.
+- **Fensterkontakte:** Fenster offen → nach der Wartezeit (Standard 60 s) aus; alle Fenster zu → wieder an, wenn das Modul ausgeschaltet hat. Von Hand bei offenem Fenster eingeschaltet bleibt an, bis alle Fenster zu waren. Kontakte als Boolean, Zahl oder Text; Drehgriffe mit drei Zuständen (0 zu, 1 gekippt, 2 offen): je Kontakt wählbar „offen oder gekippt“, „nur ganz offen“ oder „umgekehrt“. Neue Variable „Fenster offen“ (`window_open`). Setzt „Steuerung freigeben“ voraus.
+- Fühler und Kontakte werden als Referenz angemeldet. Als Raumfühler lassen sich nur Integer-/Float-Variablen wählen, als Kontakt Boolean, Integer und String.
 
 #### Dokumentation
 - README: Abschnitte Raumtemperatur-Fühler, Fensterkontakte, Energie-Manager von Symcon (Schaltvariable „Eingeschaltet“, Verbrauch „Aktuelle Leistung“), Hinweis Präsenzsensor/LED in der Fehlersuche.
