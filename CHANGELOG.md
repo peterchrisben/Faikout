@@ -1,5 +1,17 @@
 # Changelog
 
+## Version 2.1
+
+### Build 6 (03.12.2026)
+
+#### Neu
+- **Eigener Raumtemperatur-Fühler:** Eine Temperatur-Variable aus Symcon kann den Fühler im Innengerät ersetzen. Das Modul schickt Raum- und Wunschtemperatur jede Minute und bei Änderung an den Faikout (`command/<host>/control`), der Faikout stellt den Sollwert des Geräts selbst nach. „Solltemperatur“ ist dann die gewünschte Raumtemperatur, neu ist „Sollwert am Gerät“ (`status_unit_temp`). Bei aktiver Faikout-Automatik folgt die Wunschtemperatur deren Solltemperatur. Einstellbar, wie oft der Fühler spätestens meldet (Standard 30 Minuten): Kommt in der Zeit kein Wert oder ein unplausibler, regelt das Klimagerät sofort wieder mit dem eigenen Fühler auf die Wunschtemperatur (Warnung im Meldungsfenster), bis der Fühler wieder meldet. Setzt „Steuerung freigeben“ voraus.
+- **Fensterkontakte:** Fenster offen → nach der Wartezeit (Standard 60 s) aus; alle Fenster zu → wieder an, wenn das Modul ausgeschaltet hat. Von Hand bei offenem Fenster eingeschaltet bleibt an, bis alle Fenster zu waren. Kontakte als Boolean, Zahl (Drehgriff) oder Text, je Kontakt umkehrbar. Neue Variable „Fenster offen“ (`window_open`). Setzt „Steuerung freigeben“ voraus.
+- Fühler und Kontakte werden als Referenz angemeldet.
+
+#### Dokumentation
+- README: Abschnitte Raumtemperatur-Fühler, Fensterkontakte, Energie-Manager von Symcon (Schaltvariable „Eingeschaltet“, Verbrauch „Aktuelle Leistung“), Hinweis Präsenzsensor/LED in der Fehlersuche.
+
 ## Version 2.0
 
 ### Build 5 (25.11.2026)

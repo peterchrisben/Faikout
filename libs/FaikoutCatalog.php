@@ -19,6 +19,7 @@ final class FaikoutCatalog
     public const GROUP_BLE       = 'BLE sensor';
     public const GROUP_DEVICE    = 'Device';
     public const GROUP_ERROR     = 'Errors';
+    public const GROUP_MODULE    = 'Room sensor and windows';
 
     /**
      * ident => [group, name, variable type, display kind, position, shown by default]
@@ -53,6 +54,8 @@ final class FaikoutCatalog
         'status_hum'        => [self::GROUP_MEASURE, 'Humidity', VARIABLETYPE_FLOAT, 'humidity', 34, true],
         'status_fanrpm'     => [self::GROUP_MEASURE, 'Fan speed (rpm)', VARIABLETYPE_INTEGER, 'rpm', 35, true],
         'status_comp'       => [self::GROUP_MEASURE, 'Compressor frequency', VARIABLETYPE_INTEGER, 'hertz', 36, true],
+        // With an own room sensor the Faikout moves the setpoint of the unit; "Target temperature" is then the desired room temperature
+        'status_unit_temp'  => [self::GROUP_MEASURE, 'Setpoint at the unit', VARIABLETYPE_FLOAT, 'temp', 37, true],
 
         'status_consumption' => [self::GROUP_ENERGY, 'Current power', VARIABLETYPE_INTEGER, 'watt', 39, true],
         // Meter of the outdoor unit: with multi-split all indoor units report (nearly) the same value
@@ -83,7 +86,9 @@ final class FaikoutCatalog
         'setting_dark'      => [self::GROUP_DEVICE, 'LED of the Faikout off', VARIABLETYPE_BOOLEAN, 'onoff', 86, true],
 
         'error_description' => [self::GROUP_ERROR, 'Last error', VARIABLETYPE_STRING, 'text', 90, true],
-        'error_failed_set'  => [self::GROUP_ERROR, 'Last rejected change', VARIABLETYPE_STRING, 'text', 91, true]
+        'error_failed_set'  => [self::GROUP_ERROR, 'Last rejected change', VARIABLETYPE_STRING, 'text', 91, true],
+
+        'window_open'       => [self::GROUP_MODULE, 'Window open', VARIABLETYPE_BOOLEAN, 'yesno', 70, true]
     ];
 
     /** Fields of state/<host>/status and of the periodic report <app>/<host> => ident */
@@ -166,6 +171,9 @@ final class FaikoutCatalog
 
     /** Values that exist without being reported (module options) */
     public const ALWAYS_SEEN = ['silentModeOnStart'];
+
+    /** Values that only exist while a module function is set up (removed again when it is switched off) */
+    public const FEATURE_VALUES = ['status_unit_temp', 'window_open'];
 
     /** Fields of the BLE object ("ble": {...}) in state/<host>/status => ident */
     public const BLE_FIELDS = [

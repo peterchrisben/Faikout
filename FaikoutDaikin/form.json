@@ -36,6 +36,94 @@
         },
         {
             "type": "ExpansionPanel",
+            "caption": "Own room temperature sensor",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Optional: use a temperature variable from Symcon (e.g. KNX or Homematic) instead of the sensor in the indoor unit, which often sits under the ceiling. The module sends the value to the Faikout every minute; the Faikout then adjusts the setpoint of the air conditioner so that the room reaches the desired temperature."
+                },
+                {
+                    "type": "Label",
+                    "caption": "\"Target temperature\" is then the desired room temperature. The setpoint the Faikout sets at the unit is shown as \"Setpoint at the unit\". Requires \"Allow control\". Leave empty to switch off."
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "RoomSensor",
+                    "caption": "Room temperature variable",
+                    "width": "400px"
+                },
+                {
+                    "type": "Label",
+                    "caption": "If the sensor sends no new value within the time below (or an implausible one), the air conditioner regulates with its own sensor again at once – towards the desired temperature – until the sensor reports again. Sensors that only send on change should also send cyclically."
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "RoomSensorTimeout",
+                    "caption": "Sensor reports at least every (min)",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "width": "260px"
+                },
+                {
+                    "type": "Label",
+                    "name": "RoomSensorInfo",
+                    "caption": ""
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Window contacts",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "A window opens → after the waiting time the air conditioner is switched off. All windows closed → it is switched on again, but only if the module switched it off. Contacts: true or a number above 0 = open (tick \"Reversed\" if your contact reports it the other way round). Requires \"Allow control\"."
+                },
+                {
+                    "type": "List",
+                    "name": "WindowContacts",
+                    "caption": "Window contacts",
+                    "rowCount": 4,
+                    "add": true,
+                    "delete": true,
+                    "columns": [
+                        {
+                            "caption": "Variable",
+                            "name": "VariableID",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "SelectVariable"
+                            }
+                        },
+                        {
+                            "caption": "Reversed (true = closed)",
+                            "name": "Inverted",
+                            "width": "200px",
+                            "add": false,
+                            "edit": {
+                                "type": "CheckBox"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WindowDelay",
+                    "caption": "Waiting time (seconds)",
+                    "minimum": 0,
+                    "maximum": 3600,
+                    "width": "260px"
+                },
+                {
+                    "type": "Label",
+                    "name": "WindowInfo",
+                    "caption": ""
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "caption": "Select values",
             "items": [
                 {

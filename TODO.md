@@ -21,3 +21,9 @@
 | Nachtmodus beim Einschalten | Option an → Einschalten → Lüfter steht auf Nacht | Build 3 | offen |
 | LED am Faikout | „LED am Faikout aus“ schalten → LED geht aus, Variable folgt | Build 3 | offen |
 | Faikout-Einstellungen | Live-Status im Formular einschalten und senden → Weboberfläche zeigt es | Build 3 | offen |
+| Raumfühler: Übertragung | Fühler-Variable wählen → Debug zeigt alle 60 s `command/<host>/control` mit `env`/`target`; „Referenztemperatur“ = Fühlerwert | Build 6 | offen |
+| Raumfühler: Regelung | Wunschtemperatur setzen → Faikout stellt „Sollwert am Gerät“ nach, Raum erreicht den Wunsch; „Solltemperatur“ bleibt stehen | Build 6, Heizbetrieb und im Sommer Kühlen | offen |
+| Raumfühler: mit Faikout-Automatik | Automatik aktiv → „Solltemperatur“ = Automatik-Soll, Änderung stellt beide um | Build 6 | offen |
+| Raumfühler: Ausfall | Zyklus auf 5 min, Fühler 6 min nichts senden lassen → Warnung, „Referenztemperatur“ leer, Gerät regelt mit eigenem Fühler auf den Wunsch; Fühler sendet wieder → zurück | Build 6 | offen |
+| Fensterkontakt | Fenster auf → nach Wartezeit aus; zu → wieder an; von Hand an bei offenem Fenster bleibt an | Build 6 | offen |
+| Energie-Manager | Klimagerät als Verbraucher eintragen (Eingeschaltet / Aktuelle Leistung) → schaltet bei Überschuss | Build 6 | offen |

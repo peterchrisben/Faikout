@@ -242,7 +242,7 @@ check('Alle anhaken', count(array_filter($rows, fn($r) => !$r['Show'])) === 0 &&
 $form = json_decode(Stub::$instances[$id]->GetConfigurationForm(), true);
 check('Formular ist JSON', is_array($form));
 $last = end($form['actions']);
-check('Versionszeile zuletzt', ($last['type'] ?? '') === 'Label' && str_starts_with($last['caption'], 'Faikout 4 Daikin 2.0 (Build '));
+check('Versionszeile zuletzt', ($last['type'] ?? '') === 'Label' && str_starts_with($last['caption'], 'Faikout 4 Daikin 2.1 (Build '));
 $list = findItem($form['elements'], 'ValueSelection');
 check('Werteliste vollständig', count($list['values']) === count(FaikoutCatalog::VALUES));
 $row = array_values(array_filter($list['values'], fn($r) => $r['Ident'] === 'status_outside'))[0];
@@ -467,6 +467,203 @@ sent($kr);
 check('Kris 1.8.2: Freigabe über Nachtmodus-Schalter erkannt', attr($kr, 'LegacyControl') === true);
 check('Kris 1.8.2: Variablen bleiben mit Aktion', vid($kr, 'silentModeOnStart') === $silentId && Stub::$objects[$silentId]['action'] === $kr
     && Stub::$objects[$darkId]['action'] === $kr && val($kr, 'silentModeOnStart') === true);
+
+// ---------------------------------------------------------------- 16 own room sensor (Build 6)
+function prop(int $inst, string $name, $value): void
+{
+    IPS_SetProperty($inst, $name, $value);
+    IPS_ApplyChanges($inst);
+}
+function setBuffer(int $inst, string $name, string $value): void
+{
+    $ref = new ReflectionProperty(IPSModule::class, 'buffers');
+    $b = $ref->getValue(Stub::$instances[$inst]);
+    $b[$name] = $value;
+    $ref->setValue(Stub::$instances[$inst], $b);
+}
+function refs(int $inst): array
+{
+    return array_keys((new ReflectionProperty(IPSModule::class, 'references'))->getValue(Stub::$instances[$inst]));
+}
+function timer(int $inst, string $name): int
+{
+    return Stub::$instances[$inst]->__timers()[$name]['interval'];
+}
+$plain = array_merge($realStatus, ['autoe' => false, 'autor' => 0.0]);
+$r = Stub::CreateInstance($class, ['Hostname' => 'RoomAC']);
+receive($r, 'state/RoomAC/status', $plain);
+sent($r);
+$sensor = Stub_CreateVariable(VARIABLETYPE_FLOAT, 0.0, 'Raumtemperatur KNX');
+SetValueFloat($sensor, 20.4);
+prop($r, 'RoomSensor', $sensor);
+check('Raumfühler ohne Freigabe: nichts an control', !in_array('command/RoomAC/control', sent($r), true));
+$form = json_decode(Stub::$instances[$r]->GetConfigurationForm(), true);
+check('Raumfühler ohne Freigabe: Hinweis', findItem($form['elements'], 'RoomSensorInfo')['caption'] === 'Nicht aktiv: oben „Steuerung freigeben“ anhaken.');
+check('Raumfühler als Referenz angemeldet', in_array($sensor, refs($r), true));
+check('Raumfühler-Updates abonniert', in_array(VM_UPDATE, Stub::$instances[$r]->GetMessageList()[$sensor] ?? [], true));
+
+prop($r, 'AllowControl', true);
+$c = commands($r);
+check('Raumfühler: sendet Raum + Wunsch (Start = Sollwert des Geräts)', in_array(['command/RoomAC/control', ['env' => 20.4, 'target' => 22]], $c, true), json_encode($c));
+receive($r, 'state/RoomAC/status', ['temp' => 24.5, 'home' => 21.0, 'env' => 20.4]);
+check('Raumfühler: Solltemperatur bleibt der Wunsch', val($r, 'status_temp') === 22.0);
+check('Raumfühler: Sollwert am Gerät', val($r, 'status_unit_temp') === 24.5);
+check('Raumfühler: Referenztemperatur vom Faikout', val($r, 'status_env') === 20.4);
+$form = json_decode(Stub::$instances[$r]->GetConfigurationForm(), true);
+check('Raumfühler: Formular zeigt letzte Übertragung', str_contains(findItem($form['elements'], 'RoomSensorInfo')['caption'], 'Raum 20,4 °C, gewünscht 22,0 °C'));
+
+RequestAction(vid($r, 'status_temp'), 21.3);
+check('Wunsch ändern: nur control, kein temp-Befehl', commands($r) === [['command/RoomAC/control', ['env' => 20.4, 'target' => 21.5]]]);
+check('Wunsch sofort in der Solltemperatur', val($r, 'status_temp') === 21.5 && json_decode(attr($r, 'Pending'), true) === []);
+check('Wunsch: Meldung', str_contains(attr($r, 'LastControl'), 'Gewünschte Raumtemperatur 21,5 °C'), attr($r, 'LastControl'));
+foreach ([15, 'x'] as $bad) {
+    try {
+        RequestAction(vid($r, 'status_temp'), $bad);
+        check("Wunsch $bad abgelehnt", false);
+    } catch (Exception $e) {
+        check("Wunsch $bad abgelehnt", sent($r) === []);
+    }
+}
+
+SetValueFloat($sensor, 20.6);
+check('Fühler ändert sich gleich wieder: höchstens alle 10 s', sent($r) === []);
+setBuffer($r, 'RoomSent', (string) (time() - 30));
+SetValueFloat($sensor, 20.8);
+check('Fühler geändert → sofort gesendet', commands($r) === [['command/RoomAC/control', ['env' => 20.8, 'target' => 21.5]]]);
+setBuffer($r, 'RoomSent', (string) (time() - 30));
+SetValueFloat($sensor, 20.8);
+check('Fühler unverändert → nicht extra gesendet', sent($r) === []);
+setAttr($r, 'LastStatus', time());
+Stub::FireTimer($r, 'Refresh');
+check('jede Minute gesendet (auch unverändert)', commands($r) === [['command/RoomAC/control', ['env' => 20.8, 'target' => 21.5]]]);
+
+Stub::$objects[$sensor]['updated'] = time() - 31 * 60;
+Stub::FireTimer($r, 'Refresh');
+check('Fühler über 30 min still → einmal Ziel ohne env (eigener Fühler sofort)', commands($r) === [['command/RoomAC/control', ['target' => 21.5]]]);
+check('Fühler still → Hinweis', str_contains(attr($r, 'RoomInfo'), 'Eigener Fühler des Geräts: der Raumfühler hat seit über 30 Minuten'), attr($r, 'RoomInfo'));
+check('Fühler still → Warnung im Meldungsfenster', count(array_filter(Stub::$log, fn($l) => str_contains($l, 'das Klimagerät regelt mit dem eigenen Fühler'))) === 1);
+Stub::FireTimer($r, 'Refresh');
+check('Fühler weiter still → nichts mehr gesendet (Faikout übernimmt nach 10 min selbst)', sent($r) === []);
+RequestAction(vid($r, 'status_temp'), 22);
+check('Wunsch ändern bei ausgefallenem Fühler → Ziel ohne env', commands($r) === [['command/RoomAC/control', ['target' => 22]]]);
+RequestAction(vid($r, 'status_temp'), 21.5);
+sent($r);
+prop($r, 'RoomSensorTimeout', 120);
+check('längerer Zyklus eingestellt → Fühler gilt wieder, sendet env', in_array(['command/RoomAC/control', ['env' => 20.8, 'target' => 21.5]], commands($r), true));
+check('Fühler wieder da → Meldung', count(array_filter(Stub::$log, fn($l) => str_contains($l, 'Raumfühler meldet wieder'))) === 1 && attr($r, 'RoomFallback') === false);
+prop($r, 'RoomSensorTimeout', 30);
+sent($r);
+setBuffer($r, 'RoomSent', '0');
+SetValueFloat($sensor, 85.0);
+check('unplausibler Wert → nichts gesendet', sent($r) === [] && str_contains(attr($r, 'RoomInfo'), 'keine plausible'), attr($r, 'RoomInfo'));
+$text = Stub_CreateVariable(VARIABLETYPE_STRING, '');
+SetValueString($text, 'warm');
+prop($r, 'RoomSensor', $text);
+check('Text statt Zahl → nichts gesendet', !in_array('command/RoomAC/control', sent($r), true) && str_contains(attr($r, 'RoomInfo'), 'keine Zahl'));
+prop($r, 'RoomSensor', $sensor);
+check('Fühler gewechselt: alte Referenz weg', !in_array($text, refs($r), true) && !isset(Stub::$instances[$r]->GetMessageList()[$text]));
+SetValueFloat($sensor, 20.5);
+sent($r);
+
+// Faikout auto active: it regulates to autot → the desired temperature follows autot, a change moves autot along
+receive($r, 'state/RoomAC/status', ['autoe' => true, 'autor' => 1.0, 'autot' => 21.0, 'temp' => 23.0]);
+check('Faikout-Automatik: Wunsch folgt autot', val($r, 'status_temp') === 21.0 && val($r, 'status_unit_temp') === 23.0);
+setBuffer($r, 'RoomSent', '0');
+RequestAction(vid($r, 'status_temp'), 22);
+check('Faikout-Automatik: autot mit + control', commands($r) === [['command/RoomAC', ['autot' => 22]], ['command/RoomAC/control', ['env' => 20.5, 'target' => 22]]]);
+
+// switch the sensor off again
+prop($r, 'RoomSensor', 0);
+sent($r);
+check('Fühler aus: Sollwert am Gerät entfernt', vid($r, 'status_unit_temp') === 0);
+check('Fühler aus: Referenz weg', refs($r) === []);
+receive($r, 'state/RoomAC/status', ['autoe' => false, 'temp' => 23.0]);
+check('Fühler aus: Solltemperatur wieder vom Gerät', val($r, 'status_temp') === 23.0);
+RequestAction(vid($r, 'status_temp'), 22.5);
+check('Fühler aus: wieder normaler temp-Befehl', commands($r) === [['command/RoomAC', ['temp' => 22.5]]]);
+prop($r, 'RoomSensor', $sensor);
+check('Fühler wieder an: Start beim Sollwert des Geräts', in_array(['command/RoomAC/control', ['env' => 20.5, 'target' => 23]], commands($r), true));
+$deleted = Stub_CreateVariable(VARIABLETYPE_FLOAT, 20.0);
+prop($r, 'RoomSensor', $deleted);
+unset(Stub::$objects[$deleted]);
+IPS_ApplyChanges($r);
+$form = json_decode(Stub::$instances[$r]->GetConfigurationForm(), true);
+check('gelöschte Fühler-Variable: Hinweis, kein Absturz', findItem($form['elements'], 'RoomSensorInfo')['caption'] === 'Die gewählte Raumfühler-Variable gibt es nicht.');
+
+// ---------------------------------------------------------------- 17 window contacts (Build 6)
+$w = Stub::CreateInstance($class, ['Hostname' => 'WinAC', 'AllowControl' => true]);
+receive($w, 'state/WinAC/status', $plain);
+sent($w);
+$c1 = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'Fenster links');
+$c2 = Stub_CreateVariable(VARIABLETYPE_INTEGER, 0, 'Fenster rechts (Drehgriff)');
+prop($w, 'WindowContacts', json_encode([['VariableID' => $c1, 'Inverted' => false], ['VariableID' => $c2, 'Inverted' => false]]));
+check('Fensterkontakte als Referenz', in_array($c1, refs($w), true) && in_array($c2, refs($w), true));
+check('Fenster-Variable angelegt: zu', val($w, 'window_open') === false);
+check('Fenster zu: nichts gesendet', !in_array('command/WinAC', sent($w), true));
+SetValueBoolean($c1, true);
+check('Fenster auf: Wartezeit läuft', val($w, 'window_open') === true && timer($w, 'Window') === 60000 && sent($w) === []);
+SetValueBoolean($c1, false);
+check('vor Ablauf wieder zu: nichts geschaltet', timer($w, 'Window') === 0 && sent($w) === [] && val($w, 'window_open') === false);
+SetValueBoolean($c1, true);
+Stub::FireTimer($w, 'Window');
+check('Wartezeit um: ausgeschaltet', commands($w) === [['command/WinAC', ['power' => false]]] && attr($w, 'WindowPaused') === true);
+check('Meldung Fenster offen', str_contains(attr($w, 'LastControl'), 'Fenster offen – Klimagerät ausgeschaltet.'));
+receive($w, 'state/WinAC/status', ['power' => false]);
+SetValueInteger($c2, 2);
+check('zweites Fenster auf: nichts', sent($w) === []);
+SetValueBoolean($c1, false);
+check('eins noch offen: bleibt aus', sent($w) === [] && val($w, 'window_open') === true);
+SetValueInteger($c2, 0);
+check('alle zu: wieder eingeschaltet', commands($w) === [['command/WinAC', ['power' => true]]] && attr($w, 'WindowPaused') === false);
+check('Meldung alle zu', str_contains(attr($w, 'LastControl'), 'Alle Fenster zu – Klimagerät wieder eingeschaltet.'));
+receive($w, 'state/WinAC/status', ['power' => true]);
+
+// was already off: the window contact switches nothing on
+receive($w, 'state/WinAC/status', ['power' => false]);
+SetValueBoolean($c1, true);
+Stub::FireTimer($w, 'Window');
+SetValueBoolean($c1, false);
+check('war schon aus: bleibt aus', !in_array('command/WinAC', sent($w), true) && attr($w, 'WindowPaused') === false);
+
+// switched on by hand while open: respected until all windows are closed
+receive($w, 'state/WinAC/status', ['power' => true]);
+SetValueBoolean($c1, true);
+Stub::FireTimer($w, 'Window');
+sent($w);
+receive($w, 'state/WinAC/status', ['power' => true]); // late report right after switching off
+check('Bericht direkt nach dem Ausschalten ist kein Eingriff', attr($w, 'WindowPaused') === true);
+setAttr($w, 'WindowPausedAt', time() - 60);
+receive($w, 'state/WinAC/status', ['power' => true]);
+check('von Hand eingeschaltet: respektiert', attr($w, 'WindowPaused') === false && attr($w, 'WindowOverride') === true);
+check('von Hand: Meldung', str_contains(attr($w, 'LastControl'), 'von Hand eingeschaltet'));
+SetValueInteger($c2, 1);
+check('von Hand: weiteres Fenster schaltet nicht wieder aus', timer($w, 'Window') === 0 && sent($w) === []);
+SetValueBoolean($c1, false);
+SetValueInteger($c2, 0);
+check('von Hand: alle zu → nichts geschaltet, wieder scharf', sent($w) === [] && attr($w, 'WindowOverride') === false);
+
+// reversed contact, no waiting time
+$c3 = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, true, 'Kontakt true = zu');
+prop($w, 'WindowContacts', json_encode([['VariableID' => $c3, 'Inverted' => true]]));
+prop($w, 'WindowDelay', 0);
+sent($w);
+check('umgekehrter Kontakt: true = zu', val($w, 'window_open') === false);
+SetValueBoolean($c3, false);
+check('Wartezeit 0: sofort aus', commands($w) === [['command/WinAC', ['power' => false]]]);
+SetValueBoolean($c3, true);
+check('umgekehrt zu: wieder an', commands($w) === [['command/WinAC', ['power' => true]]]);
+
+// without approval: shows the window, switches nothing, no error
+prop($w, 'AllowControl', false);
+receive($w, 'state/WinAC/status', ['power' => true]);
+sent($w);
+SetValueBoolean($c3, false);
+check('ohne Freigabe: nichts geschaltet', sent($w) === [] && val($w, 'window_open') === true);
+$form = json_decode(Stub::$instances[$w]->GetConfigurationForm(), true);
+check('ohne Freigabe: Hinweis', findItem($form['elements'], 'WindowInfo')['caption'] === 'Nicht aktiv: oben „Steuerung freigeben“ anhaken.');
+check('ohne Freigabe: keine Warnung im Log', count(array_filter(Stub::$log, fn($l) => str_contains($l, 'konnte nicht schalten'))) === 0);
+prop($w, 'WindowContacts', '[]');
+check('keine Kontakte: Fenster-Variable entfernt', vid($w, 'window_open') === 0 && refs($w) === []);
 
 // ---------------------------------------------------------------- 14 English console
 Stub::LoadLocale($dir, false);

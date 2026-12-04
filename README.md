@@ -2,7 +2,7 @@
 
 Symcon-Modul für Daikin-Klimageräte mit einem **Faikout**-Modul (früher **Faikin**). Der Faikout ist eine kleine ESP32-Platine, die an die Service-Schnittstelle des Innengeräts (S21 bzw. X50) gesteckt wird und das Klimagerät lokal über MQTT bereitstellt – ohne Daikin-Cloud.
 
-**Aktuelle Version:** 2.0 (Build 5)
+**Aktuelle Version:** 2.1 (Build 6)
 
 Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzki.faikin4daikin) von Kris, der die Weiterentwicklung seiner Module 2025 beendet und zur Übernahme freigegeben hat ([Forum](https://community.symcon.de/t/supportende-meiner-module/141740)). Danke, Kris, für die Vorarbeit! Der Code ist neu geschrieben. Modul-ID, Befehle (`FAIKIN_…`) und Variablen sind dieselben – es ist ein Update von „Faikin 4 Daikin“, bestehende Instanzen, Variablen und Archive bleiben erhalten.
 
@@ -12,9 +12,12 @@ Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzk
 2. [Voraussetzungen](#2-voraussetzungen)
 3. [Einrichtung](#3-einrichtung)
 4. [Werte](#4-werte)
-5. [PHP-Befehle](#5-php-befehle)
-6. [Fehlersuche](#6-fehlersuche)
-7. [Lizenz und Markenhinweis](#7-lizenz-und-markenhinweis)
+5. [Eigener Raumtemperatur-Fühler](#5-eigener-raumtemperatur-fühler)
+6. [Fensterkontakte](#6-fensterkontakte)
+7. [Energie-Manager von Symcon](#7-energie-manager-von-symcon)
+8. [PHP-Befehle](#8-php-befehle)
+9. [Fehlersuche](#9-fehlersuche)
+10. [Lizenz und Markenhinweis](#10-lizenz-und-markenhinweis)
 
 ## 1. Funktionsumfang
 
@@ -27,6 +30,9 @@ Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzk
 - Fragt den Status jede Minute an, falls der Faikout ihn nicht von selbst schickt.
 - Meldet, wenn 5 Minuten lang nichts mehr kommt.
 - Einstellungen des Faikout (Meldeintervall, Live-Status, Home Assistant, LED) und Neustart aus dem Formular.
+- **Eigener Raumtemperatur-Fühler:** eine beliebige Temperatur-Variable aus Symcon (KNX, Homematic …) statt des Fühlers im Innengerät – der Faikout regelt dann mit diesem Wert.
+- **Fensterkontakte:** Fenster offen → nach einer Wartezeit aus, alle Fenster zu → wieder an.
+- Lässt sich als Verbraucher im **Energie-Manager** von Symcon eintragen.
 
 ## 2. Voraussetzungen
 
@@ -52,6 +58,8 @@ Pro Klimagerät eine Instanz.
 |---|---|
 | Hostname des Faikout | Wie in der Weboberfläche des Faikout eingestellt. Die Geräte-ID lernt das Modul selbst. |
 | Steuerung freigeben | Erst mit Haken lässt sich das Klimagerät aus Symcon schalten (Visualisierung, Ablaufpläne, Skripte). Ohne Haken sind alle Werte nur Anzeige. |
+| Eigener Raumtemperatur-Fühler | Variable mit der Raumtemperatur und wie oft sie spätestens meldet, siehe [Abschnitt 5](#5-eigener-raumtemperatur-fühler). Leer = aus. |
+| Fensterkontakte | Liste der Kontakte und Wartezeit, siehe [Abschnitt 6](#6-fensterkontakte). |
 | Werte auswählen | Haken = Wert anzeigen. Gespeichert wird erst mit „Änderungen übernehmen“. Haken weg löscht die Variable samt Verknüpfungen – außer sie wird archiviert, dann bleibt sie. Wieder anhaken legt sie neu an (mit neuer ID und Position). |
 
 ### Einstellungen des Faikout
@@ -63,12 +71,13 @@ Unter „Einstellungen des Faikout“ im Formular (unten) lassen sich Meldeinter
 | Gruppe | Werte (Ident) |
 |---|---|
 | Betrieb | Eingeschaltet (`status_power`), Betriebsart (`status_mode`: 1 Heizen, 2 Kühlen, 3 Automatik, 4 Lüften, 5 Entfeuchten), Solltemperatur (`status_temp`), Lüfterstufe (`status_fan`: -1 Nacht, 0 Automatik, 1–5), Lamellen vertikal/horizontal (`status_swingv`, `status_swingh`), Eco (`status_econo`), Powerful (`status_powerful`), Komfort-Luftstrom (`status_comfort`), Leises Außengerät (`status_quiet`), Präsenzsensor (`status_sensor`), Streamer (`status_streamer`), LED (`status_led`), Leistungsbegrenzung (`status_demand`), Beim Einschalten Nachtmodus (`silentModeOnStart`, Option des Moduls, nur mit Freigabe), Heizbetrieb (`status_heat`), Klimagerät erreichbar (`status_online`), Externe Regelung (`status_control`, aus), Heizen/Kühlen gesperrt (`status_slave`, aus), Frostschutz (`status_antifreeze`) |
-| Messwerte | Raum- (`status_home`), Außen- (`status_outside`), Ansaug- (`status_inlet`), Kältemitteltemperatur (`status_liquid`), Luftfeuchtigkeit (`status_hum`), Lüfterdrehzahl (`status_fanrpm`), Kompressor-Frequenz (`status_comp`) |
+| Messwerte | Raum- (`status_home`), Außen- (`status_outside`), Ansaug- (`status_inlet`), Kältemitteltemperatur (`status_liquid`), Luftfeuchtigkeit (`status_hum`), Lüfterdrehzahl (`status_fanrpm`), Kompressor-Frequenz (`status_comp`), Sollwert am Gerät (`status_unit_temp`, nur mit eigenem Raumfühler) |
 | Energie | aktuelle Leistung in W (`status_consumption`), Energiezähler Außengerät (`status_Wh` – bei Multisplit für alle Innengeräte gemeinsam, jedes Innengerät meldet ihn mit), Heizen (`status_Whheating`), Kühlen (`status_Whcooling`) – in kWh |
 | Faikout-Automatik | freigegeben (`status_autoe`), automatisch ein/aus (`status_autop`), Solltemperatur (`status_autot`), Bereich ± (`status_autor`), Ein-/Ausschaltzeit (`status_autoon`, `status_autooff`, „–“ = keine), Referenztemperatur (`status_env`) |
 | BLE-Sensor | Name (`status_autob`), Temperatur, Luftfeuchtigkeit, Batterie, Spannung (aus) |
 | Gerät | Faikout verbunden (`state_up`), Modell, IP-Adresse, Firmware-Version, WLAN-Netz und -Signal (aus), LED am Faikout aus (`setting_dark`) |
 | Fehler | Letzte Fehlermeldung (`error_description`), zuletzt abgelehnte Änderung (`error_failed_set`) |
+| Raumfühler und Fenster | Fenster offen (`window_open`, nur mit Fensterkontakten) |
 
 „(aus)“ = standardmäßig nicht angehakt.
 
@@ -98,7 +107,43 @@ Die alten werden gelöscht – außer sie werden archiviert.
 
 Übernommene Instanzen **bleiben schaltbar**, auch ohne Haken bei „Steuerung freigeben“, damit Ablaufpläne und Skripte weiterlaufen. Im Formular steht dann ein Hinweis mit dem Knopf „Freigabe zurücknehmen“.
 
-## 5. PHP-Befehle
+## 5. Eigener Raumtemperatur-Fühler
+
+Der Fühler im Innengerät sitzt meist oben unter der Decke und misst oft ein paar Grad mehr, als es im Raum ist. Mit einem eigenen Fühler regelt der Faikout mit der Temperatur, die man selbst für richtig hält.
+
+**Einrichten:** Im Formular unter „Eigener Raumtemperatur-Fühler“ die Variable mit der Raumtemperatur wählen (Float oder Integer in °C, z. B. von KNX, Homematic oder einem Zigbee-Thermometer), „Änderungen übernehmen“. „Steuerung freigeben“ muss angehakt sein.
+
+**Was passiert:**
+
+- Das Modul schickt jede Minute (und sofort, wenn sich der Wert ändert) die Raumtemperatur und die gewünschte Temperatur an den Faikout (`command/<host>/control`).
+- Der Faikout stellt daraufhin den Sollwert des Klimageräts selbst nach – z. B. 24 °C am Gerät, damit es im Raum 22 °C werden. Das ist die eingebaute Regelung der Faikout-Firmware.
+- **„Solltemperatur“ ist jetzt die gewünschte Raumtemperatur.** Sie springt nicht mit, wenn der Faikout am Gerät nachstellt. Den Wert am Gerät zeigt die zusätzliche Variable **„Sollwert am Gerät“**. Beim ersten Einschalten startet die Wunschtemperatur beim bisherigen Sollwert.
+- „Referenztemperatur“ (`status_env`) zeigt, welche Temperatur der Faikout gerade verwendet – daran sieht man, dass der eigene Fühler ankommt.
+- Ist die **Faikout-Automatik** aktiv (freigegeben und Bereich > 0), regelt der Faikout auf deren Solltemperatur. Dann folgt „Solltemperatur“ der Automatik-Solltemperatur, und eine Änderung stellt beide um.
+
+**Wenn der Fühler ausfällt:** Unter „Fühler meldet spätestens alle (Min.)“ (Standard 30) steht, wie oft der Fühler spätestens einen Wert liefert. Kommt in dieser Zeit kein neuer Wert – oder ein unplausibler außerhalb −20…50 °C –, regelt das Klimagerät **sofort wieder mit seinem eigenen Fühler**, und zwar auf die gewünschte Temperatur. Im Meldungsfenster steht dann eine Warnung, im Formular der Grund. Meldet der Fühler wieder, regelt der Faikout wieder mit ihm. Fühler, die nur bei Änderung senden (z. B. manche KNX-Geräte), sollten zusätzlich zyklisch senden, sonst die Zeit entsprechend lang einstellen. Wird der Fühler im Formular entfernt, übernimmt das Klimagerät nach spätestens 10 Minuten wieder selbst.
+
+## 6. Fensterkontakte
+
+Im Formular unter „Fensterkontakte“ einen oder mehrere Kontakte eintragen und die Wartezeit einstellen (Standard 60 Sekunden). „Steuerung freigeben“ muss angehakt sein.
+
+- **Ein Fenster geht auf:** Nach der Wartezeit schaltet das Modul das Klimagerät aus – wenn es läuft. Wird das Fenster vorher geschlossen, passiert nichts.
+- **Alle Fenster wieder zu:** Das Klimagerät geht wieder an, aber nur, wenn das Modul es ausgeschaltet hat. Betriebsart und Temperatur behält das Gerät selbst.
+- **Bei offenem Fenster von Hand eingeschaltet:** Das Modul lässt es an, bis alle Fenster einmal zu waren.
+- Kontakte: `true` oder eine Zahl über 0 (z. B. Drehgriff 1 = gekippt, 2 = offen) bedeutet offen. Meldet ein Kontakt es umgekehrt (`true` = zu), in der Liste „Umgekehrt“ anhaken.
+- Die Variable „Fenster offen“ zeigt den Zustand aller Kontakte zusammen.
+
+## 7. Energie-Manager von Symcon
+
+Das Klimagerät lässt sich im Energie-Manager von Symcon als Verbraucher eintragen – ohne Zusatz im Modul:
+
+1. Im Modul „Steuerung freigeben“ anhaken.
+2. Im Energie-Manager einen Verbraucher anlegen: **Schaltvariable** = „Eingeschaltet“ (`status_power`) der Klima-Instanz, **maximaler Verbrauch** = Nennleistung des Geräts in W (Datenblatt bzw. Typenschild), **aktueller Verbrauch** = „Aktuelle Leistung“ (`status_consumption`).
+3. Der Energie-Manager schaltet das Klimagerät dann bei Überschuss ein und aus.
+
+Bei Multisplit gilt die Leistung pro Innengerät, das Außengerät ist für alle gemeinsam.
+
+## 8. PHP-Befehle
 
 ```php
 FAIKIN_RequestStatus(int $InstanzID): bool;               // Status und Einstellungen beim Faikout anfordern
@@ -109,13 +154,15 @@ FAIKIN_RestartDevice(int $InstanzID);                     // Faikout neu starten
 FAIKIN_SelectAllValues(int $InstanzID, bool $Show);       // im offenen Formular alle Werte an-/abhaken
 ```
 
-## 6. Fehlersuche
+## 9. Fehlersuche
 
-- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.0 (Build 5)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
+- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 6)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
 - **„Noch keine Nachricht“:** MQTT-Einstellungen im Faikout prüfen (Server = IP von Symcon, Benutzer/Passwort der MQTT-Server-Instanz). In der Weboberfläche des Faikout muss MQTT verbunden sein.
 - **Debug:** Im Debug-Fenster der Instanz steht jede Nachricht mit Topic und Inhalt. Bei Problemen bitte einen Ausschnitt davon schicken.
+- **Präsenzsensor („Intelligent Eye“) schaltet die LED des Innengeräts aus:** Das liegt an der Daikin-Schnittstelle, nicht am Modul. Präsenzsensor und LED stehen im Befehl an das Gerät an derselben Stelle; Geräte ohne Präsenzsensor lesen sie als LED-Helligkeit. Hat das Gerät keinen Präsenzsensor: in der Weboberfläche des Faikout den Sensor abschalten (Einstellung `nosensor`) und im Modul den Wert „Präsenzsensor“ abwählen.
+- **Eigener Raumfühler:** Unter „Eigener Raumtemperatur-Fühler“ steht im Formular, wann zuletzt gesendet wurde oder warum nicht.
 
-## 7. Lizenz und Markenhinweis
+## 10. Lizenz und Markenhinweis
 
 Lizenz: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) – Peter Chrisben.
 

@@ -20,6 +20,17 @@ require_once __DIR__ . '/../libs/FaikoutVersion.php';
  * Control (Build 2): command/<host> with a JSON object {"field": value}, typed exactly as the firmware
  * expects (true/false, numbers, one letter for mode and fan). The variable is never set in advance:
  * the Faikout answers with state/<host>/status, a refusal comes as error/<host>/control or failed-set.
+ *
+ * Own room sensor (Build 6): command/<host>/control {"env": room temperature, "target": desired temperature}
+ * every minute and on change. The Faikout then moves the setpoint of the unit itself (Faikout.c: control loop,
+ * "tempadjust"); without a new message for "tcontrol" seconds (600) it falls back to the sensor of the unit.
+ * If the sensor stays silent longer than RoomSensorTimeout, the module sends the target without "env" once:
+ * the Faikout then regulates with the sensor of the unit at once (env = NaN → measured = home) and after
+ * tcontrol sets the unit to the desired temperature (controlstop).
+ * "Target temperature" then is the desired room temperature, the setpoint of the unit goes to status_unit_temp.
+ *
+ * Window contacts (Build 6): window open → after the waiting time power off; all closed → power on again,
+ * but only if the module switched it off.
  */
 class FaikoutDaikin extends IPSModule
 {
@@ -52,6 +63,11 @@ class FaikoutDaikin extends IPSModule
         'dbm'      => [' dBm', 0]
     ];
     private const FAN_LETTERS  = [-1 => 'Q', 0 => 'A', 1 => '1', 2 => '2', 3 => '3', 4 => '4', 5 => '5'];
+    private const ROOM_MIN_GAP = 10;     // send a changed sensor value at most every 10 s
+    private const ROOM_MIN     = -20.0;  // plausible room temperatures (°C)
+    private const ROOM_MAX     = 50.0;
+    private const ROOM_DEFAULT = 21.0;   // desired room temperature if nothing is known yet
+    private const WINDOW_GRACE = 30;     // after switching off: "on" in a report within this time is not an override
 
     /** Selection read once per call (the property does not change during a call) */
     private ?array $selection = null;
@@ -64,6 +80,10 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterPropertyString('Hostname', '');
         $this->RegisterPropertyString('ValueSelection', '[]');
         $this->RegisterPropertyBoolean('AllowControl', false);
+        $this->RegisterPropertyInteger('RoomSensor', 0);
+        $this->RegisterPropertyInteger('RoomSensorTimeout', 30);
+        $this->RegisterPropertyString('WindowContacts', '[]');
+        $this->RegisterPropertyInteger('WindowDelay', 60);
 
         // Same name as in Kris' module, so a known device ID is kept on update
         $this->RegisterAttributeString('state_id', '');
@@ -78,9 +98,18 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterAttributeString('LastControl', '');
         // Same name as in Kris' module: option "night mode when switching on" is kept on update
         $this->RegisterAttributeBoolean('silentModeOnStart', false);
+        // Own room sensor: desired room temperature and the last transmission (for the form)
+        $this->RegisterAttributeFloat('RoomTarget', 0);
+        $this->RegisterAttributeString('RoomInfo', '');
+        $this->RegisterAttributeBoolean('RoomFallback', false);
+        // Window contacts: switched off by the module / switched on by hand while open
+        $this->RegisterAttributeBoolean('WindowPaused', false);
+        $this->RegisterAttributeInteger('WindowPausedAt', 0);
+        $this->RegisterAttributeBoolean('WindowOverride', false);
 
         $this->RegisterTimer('Refresh', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Refresh\', \'\');');
         $this->RegisterTimer('Verify', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Verify\', \'\');');
+        $this->RegisterTimer('Window', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Window\', \'\');');
     }
 
     public function ApplyChanges()
@@ -97,22 +126,45 @@ class FaikoutDaikin extends IPSModule
         }
         $host = $this->Hostname();
         $this->SetReceiveDataFilter($this->ReceiveFilter($host, $this->DeviceID()));
+        $this->RegisterLinkedVariables();
+        if (!$this->RoomSensorActive()) {
+            // Next time the desired temperature starts again from the setpoint of the unit
+            $this->WriteAttributeFloat('RoomTarget', 0);
+            $this->WriteAttributeString('RoomInfo', '');
+            $this->WriteAttributeBoolean('RoomFallback', false);
+        }
         $this->MaintainValues();
 
         if ($host === '') {
             $this->SetTimerInterval('Refresh', 0);
+            $this->SetTimerInterval('Window', 0);
             $this->SetStatusIfChanged(104);
             return;
         }
         $this->SetTimerInterval('Refresh', self::REFRESH_MS);
         $this->SetStatusIfChanged($this->HasActiveParent() ? 102 : self::STATUS_NO_PARENT);
         $this->RequestStatus();
+        $this->SendRoomControl(true);
+        $this->EvaluateWindows();
     }
 
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
     {
         if ($Message === IPS_KERNELSTARTED) {
             $this->ApplyChanges();
+            return;
+        }
+        if ($Message !== VM_UPDATE) {
+            return;
+        }
+        if ($SenderID === $this->ReadPropertyInteger('RoomSensor')) {
+            if (!empty($Data[1])) { // only a changed value; unchanged ones are sent with the minute
+                $this->SendRoomControl();
+            }
+            return;
+        }
+        if (in_array($SenderID, array_column($this->WindowContacts(), 'id'), true)) {
+            $this->EvaluateWindows();
         }
     }
 
@@ -131,6 +183,9 @@ class FaikoutDaikin extends IPSModule
             case 'Verify':
                 $this->VerifyPending();
                 return;
+            case 'Window':
+                $this->WindowTimer();
+                return;
             case 'RevokeLegacy':
                 $this->RevokeLegacyControl();
                 return;
@@ -143,6 +198,10 @@ class FaikoutDaikin extends IPSModule
             case 'reload_setting': // ident of Kris' module
                 $this->ReloadSettings();
                 return;
+        }
+        if ($Ident === 'status_temp' && $this->RoomSensorActive()) {
+            $this->SetRoomTarget($Value);
+            return;
         }
         if (isset(FaikoutCatalog::CONTROLS[$Ident])) {
             $this->Control($Ident, $Value);
@@ -307,10 +366,23 @@ class FaikoutDaikin extends IPSModule
         if (!is_array($payload)) {
             return;
         }
+        $roomSensor = $this->RoomSensorActive();
         foreach (FaikoutCatalog::STATUS_FIELDS as $field => $ident) {
-            if (array_key_exists($field, $payload)) {
-                $this->StoreValue($ident, $payload[$field], $report);
+            if (!array_key_exists($field, $payload)) {
+                continue;
             }
+            if ($ident === 'status_temp' && $roomSensor) {
+                // The Faikout moves the setpoint of the unit itself; "Target temperature" stays the desired room temperature
+                $this->StoreValue('status_unit_temp', $payload[$field], $report);
+                continue;
+            }
+            $this->StoreValue($ident, $payload[$field], $report);
+        }
+        if ($roomSensor) {
+            $this->FollowRoomTarget($payload);
+        }
+        if (array_key_exists('power', $payload) && $this->ToBool($payload['power'], $report) === true) {
+            $this->PowerOnReported();
         }
         if (isset($payload['ble']) && is_array($payload['ble'])) {
             foreach (FaikoutCatalog::BLE_FIELDS as $field => $ident) {
@@ -455,7 +527,9 @@ class FaikoutDaikin extends IPSModule
     {
         foreach (FaikoutCatalog::VALUES as $ident => $def) {
             $exists = @$this->GetIDForIdent($ident) !== false;
-            if ($this->IsShown($ident) && ($exists || $this->IsSeen($ident))) {
+            // Values of a module function go away with the function; other values stay once they exist
+            $present = in_array($ident, FaikoutCatalog::FEATURE_VALUES, true) ? $this->IsSeen($ident) : ($exists || $this->IsSeen($ident));
+            if ($this->IsShown($ident) && $present) {
                 $this->RegisterValue($ident);
             } elseif ($exists && !$this->IsArchived($ident)) {
                 $this->UnregisterVariable($ident);
@@ -471,6 +545,9 @@ class FaikoutDaikin extends IPSModule
             if (@$this->GetIDForIdent($ident) !== false && !$this->IsArchived($ident)) {
                 $this->UnregisterVariable($ident);
             }
+        }
+        if ($this->RoomSensorActive() && @$this->GetIDForIdent('status_temp') !== false) {
+            $this->StoreValue('status_temp', $this->RoomTarget());
         }
     }
 
@@ -850,6 +927,314 @@ class FaikoutDaikin extends IPSModule
         return (string) $value;
     }
 
+    // ------------------------------------------------------------ own room sensor
+
+    /** Sensor and window contacts: announce them as references and listen to their updates. */
+    private function RegisterLinkedVariables(): void
+    {
+        foreach ($this->GetMessageList() as $sender => $messages) {
+            if (in_array(VM_UPDATE, $messages, true)) {
+                $this->UnregisterMessage($sender, VM_UPDATE);
+            }
+        }
+        foreach ($this->GetReferenceList() as $reference) {
+            $this->UnregisterReference($reference);
+        }
+        $linked = array_column($this->WindowContacts(), 'id');
+        $sensor = $this->ReadPropertyInteger('RoomSensor');
+        if ($sensor > 0 && IPS_VariableExists($sensor)) {
+            $linked[] = $sensor;
+        }
+        foreach (array_unique($linked) as $id) {
+            $this->RegisterReference($id);
+            $this->RegisterMessage($id, VM_UPDATE);
+        }
+    }
+
+    /** The own room sensor works only with a valid variable, a hostname and "Allow control". */
+    private function RoomSensorActive(): bool
+    {
+        $sensor = $this->ReadPropertyInteger('RoomSensor');
+        return $sensor > 0 && IPS_VariableExists($sensor) && $this->ControlAllowed() && $this->Hostname() !== '';
+    }
+
+    /**
+     * Desired room temperature. The first time it starts from the setpoint the unit had,
+     * so switching the sensor on does not change the temperature in the room.
+     */
+    private function RoomTarget(?float $deviceSetpoint = null): float
+    {
+        [, , $min, $max] = FaikoutCatalog::CONTROLS['status_temp'];
+        $target = $this->ReadAttributeFloat('RoomTarget');
+        if ($target >= $min && $target <= $max) {
+            return $target;
+        }
+        $start = $deviceSetpoint;
+        if ($start === null) {
+            $id = @$this->GetIDForIdent('status_temp');
+            $start = $id !== false && is_numeric(GetValue($id)) ? (float) GetValue($id) : null;
+        }
+        if ($start === null || $start < $min || $start > $max) {
+            $start = self::ROOM_DEFAULT;
+        }
+        $start = round($start * 2) / 2;
+        $this->WriteAttributeFloat('RoomTarget', $start);
+        return $start;
+    }
+
+    /** "Target temperature" changed while the room sensor is active: new desired room temperature. */
+    private function SetRoomTarget($value): void
+    {
+        $this->RequireControl();
+        $target = (float) $this->CommandValue('status_temp', $value);
+        $this->WriteAttributeFloat('RoomTarget', $target);
+        $this->StoreValue('status_temp', $target);
+        if ($this->AutoActive()) {
+            // Faikout auto regulates to autot and ignores our target → keep autot in step
+            $this->Publish('command/' . $this->Hostname(), json_encode(['autot' => $target]));
+            $this->AddPending('status_autot', $target);
+        }
+        $this->SendRoomControl(true, true);
+        $this->ShowControlResult(sprintf($this->Translate('Desired room temperature %s – the Faikout regulates with the room sensor.'),
+            $this->FormatValue('status_temp', $target)));
+    }
+
+    /** Keeps "Target temperature" on the desired room temperature; with Faikout auto it follows autot. */
+    private function FollowRoomTarget(array $payload): void
+    {
+        [, , $min, $max] = FaikoutCatalog::CONTROLS['status_temp'];
+        $autot = $payload['autot'] ?? null;
+        if (is_numeric($autot) && (float) $autot >= $min && (float) $autot <= $max && $this->AutoActive()) {
+            $this->WriteAttributeFloat('RoomTarget', round((float) $autot * 2) / 2);
+        }
+        $device = isset($payload['temp']) && is_numeric($payload['temp']) ? (float) $payload['temp'] : null;
+        $this->StoreValue('status_temp', $this->RoomTarget($device));
+    }
+
+    /**
+     * Sends room temperature and desired temperature to the Faikout (command/<host>/control).
+     * $force = also an unchanged value (every minute); otherwise at most every ROOM_MIN_GAP seconds.
+     * $targetChanged = the desired temperature was changed (must reach the Faikout also without sensor value).
+     */
+    private function SendRoomControl(bool $force = false, bool $targetChanged = false): void
+    {
+        if (!$this->RoomSensorActive() || !$this->HasActiveParent()) {
+            return;
+        }
+        if (!$force && time() - (int) $this->GetBuffer('RoomSent') < self::ROOM_MIN_GAP) {
+            return;
+        }
+        $target = $this->RoomTarget();
+        [$temperature, $problem] = $this->RoomSensorReading();
+        if ($temperature === null) {
+            $this->RoomSensorFailed($problem, $target, $targetChanged);
+            return;
+        }
+        if ($this->ReadAttributeBoolean('RoomFallback')) {
+            $this->WriteAttributeBoolean('RoomFallback', false);
+            $this->LogMessage($this->Translate('Room sensor sends values again – the Faikout regulates with the room sensor.'), KL_MESSAGE);
+        }
+        $this->Publish('command/' . $this->Hostname() . '/control', json_encode(['env' => $temperature, 'target' => $target]));
+        $this->SetBuffer('RoomSent', (string) time());
+        $this->SetRoomInfo(sprintf($this->Translate('Sent at %s: room %s, desired %s'), date('H:i:s'),
+            $this->FormatValue('status_home', $temperature), $this->FormatValue('status_temp', $target)));
+    }
+
+    /**
+     * No usable sensor value: tell the Faikout once (target without "env") so it regulates with the sensor
+     * of the unit at once; then send nothing, after tcontrol it sets the unit to the desired temperature.
+     */
+    private function RoomSensorFailed(string $problem, float $target, bool $targetChanged): void
+    {
+        $first = !$this->ReadAttributeBoolean('RoomFallback');
+        if ($first || $targetChanged) {
+            $this->Publish('command/' . $this->Hostname() . '/control', json_encode(['target' => $target]));
+            $this->SetBuffer('RoomSent', (string) time());
+        }
+        if ($first) {
+            $this->WriteAttributeBoolean('RoomFallback', true);
+            $this->LogMessage(sprintf($this->Translate('Room sensor: %s – the air conditioner regulates with its own sensor.'), $problem), KL_WARNING);
+        }
+        $this->SetRoomInfo(sprintf($this->Translate('Own sensor of the unit: %s.'), $problem));
+    }
+
+    /** [temperature or null, reason] – an old or implausible value is not sent. */
+    private function RoomSensorReading(): array
+    {
+        $id = $this->ReadPropertyInteger('RoomSensor');
+        $minutes = max(1, $this->ReadPropertyInteger('RoomSensorTimeout'));
+        if (time() - (int) IPS_GetVariable($id)['VariableUpdated'] > $minutes * 60) {
+            return [null, sprintf($this->Translate('the room sensor has not sent a value for more than %d minutes'), $minutes)];
+        }
+        $value = GetValue($id);
+        if (!is_int($value) && !is_float($value) && !(is_string($value) && is_numeric($value))) {
+            return [null, $this->Translate('the room sensor variable does not contain a number')];
+        }
+        $temperature = round((float) $value, 1);
+        if ($temperature < self::ROOM_MIN || $temperature > self::ROOM_MAX) {
+            return [null, sprintf($this->Translate('%s is not a plausible room temperature'), $this->FormatValue('status_home', $temperature))];
+        }
+        return [$temperature, ''];
+    }
+
+    private function SetRoomInfo(string $text): void
+    {
+        $this->SendDebug('Raumfühler', $text, 0);
+        $this->WriteAttributeString('RoomInfo', $text);
+        $this->UpdateFormField('RoomSensorInfo', 'caption', $this->RoomSensorInfoText());
+    }
+
+    private function RoomSensorInfoText(): string
+    {
+        $sensor = $this->ReadPropertyInteger('RoomSensor');
+        if ($sensor === 0) {
+            return $this->Translate('No room sensor selected – the air conditioner uses its own sensor.');
+        }
+        if (!IPS_VariableExists($sensor)) {
+            return $this->Translate('The selected room sensor variable does not exist.');
+        }
+        if (!$this->ControlAllowed()) {
+            return $this->Translate('Not active: tick "Allow control" above.');
+        }
+        $info = $this->ReadAttributeString('RoomInfo');
+        return $info !== '' ? $info : $this->Translate('Waiting for the first transmission.');
+    }
+
+    // ------------------------------------------------------------ window contacts
+
+    /** Selected window contacts that exist: [['id' => …, 'inverted' => …], …] */
+    private function WindowContacts(): array
+    {
+        $rows = json_decode($this->ReadPropertyString('WindowContacts'), true);
+        $contacts = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $id = (int) ($row['VariableID'] ?? 0);
+            if ($id > 0 && IPS_VariableExists($id)) {
+                $contacts[] = ['id' => $id, 'inverted' => (bool) ($row['Inverted'] ?? false)];
+            }
+        }
+        return $contacts;
+    }
+
+    private function WindowOpen(): bool
+    {
+        foreach ($this->WindowContacts() as $contact) {
+            if ($this->ContactOpen($contact['id']) !== $contact['inverted']) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** true/false, a number (0 = closed, 1 tilted, 2 open …) or a text such as "open" */
+    private function ContactOpen(int $id): bool
+    {
+        $value = GetValue($id);
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (is_int($value) || is_float($value) || is_numeric($value)) {
+            return (float) $value > 0;
+        }
+        return in_array(strtolower(trim((string) $value)), ['open', 'opened', 'tilted', 'offen', 'gekippt', 'true', 'on'], true);
+    }
+
+    /** A contact changed (or the configuration): start the waiting time, or switch on again when all are closed. */
+    private function EvaluateWindows(): void
+    {
+        if ($this->WindowContacts() === []) {
+            $this->SetTimerInterval('Window', 0);
+            $this->WriteAttributeBoolean('WindowPaused', false);
+            $this->WriteAttributeBoolean('WindowOverride', false);
+            return;
+        }
+        $open = $this->WindowOpen();
+        $this->StoreValue('window_open', $open);
+        if (!$open) {
+            $this->SetTimerInterval('Window', 0);
+            $this->WriteAttributeBoolean('WindowOverride', false);
+            if ($this->ReadAttributeBoolean('WindowPaused')) {
+                $this->WriteAttributeBoolean('WindowPaused', false);
+                $this->SwitchForWindow(true, $this->Translate('All windows closed – air conditioner switched on again.'));
+            }
+        } elseif (!$this->ReadAttributeBoolean('WindowPaused') && !$this->ReadAttributeBoolean('WindowOverride')
+            && $this->GetTimerInterval('Window') === 0) {
+            $delay = max(0, $this->ReadPropertyInteger('WindowDelay'));
+            if ($delay === 0) {
+                $this->WindowTimer();
+                return;
+            }
+            $this->SetTimerInterval('Window', $delay * 1000);
+        }
+        $this->UpdateFormField('WindowInfo', 'caption', $this->WindowInfoText());
+    }
+
+    /** Waiting time over: still open and switched on → switch off and remember it. */
+    private function WindowTimer(): void
+    {
+        $this->SetTimerInterval('Window', 0);
+        if (!$this->WindowOpen() || $this->ReadAttributeBoolean('WindowPaused') || $this->ReadAttributeBoolean('WindowOverride')
+            || !$this->ControlAllowed()) {
+            return;
+        }
+        $power = @$this->GetIDForIdent('status_power');
+        if ($power !== false && GetValue($power) === true
+            && $this->SwitchForWindow(false, $this->Translate('Window open – air conditioner switched off.'))) {
+            $this->WriteAttributeBoolean('WindowPaused', true);
+            $this->WriteAttributeInteger('WindowPausedAt', time());
+        }
+        $this->UpdateFormField('WindowInfo', 'caption', $this->WindowInfoText());
+    }
+
+    private function SwitchForWindow(bool $on, string $text): bool
+    {
+        try {
+            $this->Control('status_power', $on);
+        } catch (Exception $e) {
+            $this->LogMessage(sprintf($this->Translate('Window contact: could not switch – %s'), $e->getMessage()), KL_WARNING);
+            return false;
+        }
+        $this->ShowControlResult($text);
+        return true;
+    }
+
+    /** Switched on by hand while the module had switched off for an open window: respect it until all are closed. */
+    private function PowerOnReported(): void
+    {
+        if (!$this->ReadAttributeBoolean('WindowPaused') || time() - $this->ReadAttributeInteger('WindowPausedAt') <= self::WINDOW_GRACE) {
+            return;
+        }
+        $this->WriteAttributeBoolean('WindowPaused', false);
+        if ($this->WindowOpen()) {
+            $this->WriteAttributeBoolean('WindowOverride', true);
+            $this->ShowControlResult($this->Translate('Switched on by hand while a window is open – the window contact waits until all windows are closed.'));
+        }
+        $this->UpdateFormField('WindowInfo', 'caption', $this->WindowInfoText());
+    }
+
+    private function WindowInfoText(): string
+    {
+        if ($this->WindowContacts() === []) {
+            return $this->Translate('No window contact selected.');
+        }
+        if (!$this->ControlAllowed()) {
+            return $this->Translate('Not active: tick "Allow control" above.');
+        }
+        if ($this->ReadAttributeBoolean('WindowPaused')) {
+            return $this->Translate('Switched off by the window contact – switches on again when all windows are closed.');
+        }
+        if ($this->ReadAttributeBoolean('WindowOverride')) {
+            return $this->Translate('Switched on by hand while a window is open.');
+        }
+        if (!$this->WindowOpen()) {
+            return $this->Translate('All windows closed.');
+        }
+        if ($this->GetTimerInterval('Window') > 0) {
+            return sprintf($this->Translate('Window open – switching off after %d s unless it is closed.'), $this->ReadPropertyInteger('WindowDelay'));
+        }
+        return $this->Translate('Window open.');
+    }
+
     // ------------------------------------------------------------ selection
 
     /** Saved selection per ident (missing = default of the catalog). */
@@ -878,6 +1263,12 @@ class FaikoutDaikin extends IPSModule
         // Module options only matter once control is allowed
         if (in_array($ident, FaikoutCatalog::ALWAYS_SEEN, true)) {
             return $this->ControlAllowed();
+        }
+        if ($ident === 'status_unit_temp') {
+            return $this->RoomSensorActive() && in_array($ident, $this->SeenList(), true);
+        }
+        if ($ident === 'window_open') {
+            return $this->WindowContacts() !== [];
         }
         return in_array($ident, $this->SeenList(), true);
     }
@@ -956,6 +1347,12 @@ class FaikoutDaikin extends IPSModule
                         $item['value'] = $item['name'] === 'DevReporting' ? (int) $settings[$key] : (bool) $settings[$key];
                     }
                     break;
+                case 'RoomSensorInfo':
+                    $item['caption'] = $this->RoomSensorInfoText();
+                    break;
+                case 'WindowInfo':
+                    $item['caption'] = $this->WindowInfoText();
+                    break;
                 case 'LegacyInfo':
                 case 'RevokeLegacy':
                     $item['visible'] = $this->ReadAttributeBoolean('LegacyControl');
@@ -1019,6 +1416,8 @@ class FaikoutDaikin extends IPSModule
         if (time() - $this->ReadAttributeInteger('LastStatus') >= self::STATUS_AGE) {
             $this->Publish('command/' . $this->Hostname() . '/status', '');
         }
+        // The Faikout needs the room temperature regularly, otherwise it uses its own sensor again
+        $this->SendRoomControl(true);
     }
 
     private function Publish(string $topic, string $payload): void
