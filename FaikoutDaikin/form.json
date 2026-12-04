@@ -40,11 +40,11 @@
             "items": [
                 {
                     "type": "Label",
-                    "caption": "Optional: use a temperature variable from Symcon (e.g. KNX or Homematic) instead of the sensor in the indoor unit, which often sits under the ceiling. The module sends the value to the Faikout every minute; the Faikout then adjusts the setpoint of the air conditioner so that the room reaches the desired temperature."
+                    "caption": "Optional: use a temperature variable from Symcon (e.g. KNX or Homematic) instead of the sensor in the indoor unit, which often sits under the ceiling. The module sends the value to the Faikout every minute; the Faikout then adjusts the setpoint of the air conditioner so that the room reaches the target temperature."
                 },
                 {
                     "type": "Label",
-                    "caption": "\"Target temperature\" is then the desired room temperature. The setpoint the Faikout sets at the unit is shown as \"Setpoint at the unit\". Requires \"Allow control\". Leave empty to switch off."
+                    "caption": "\"Target temperature\" then applies to the room (measured by this sensor). The value the Faikout sets at the unit for it is shown as \"Setpoint at the unit\". Requires \"Allow control\". Leave empty to switch off."
                 },
                 {
                     "type": "SelectVariable",
@@ -58,7 +58,7 @@
                 },
                 {
                     "type": "Label",
-                    "caption": "If the sensor sends no new value within the time below (or an implausible one), the air conditioner regulates with its own sensor again at once – towards the desired temperature – until the sensor reports again. Sensors that only send on change should also send cyclically."
+                    "caption": "If the sensor sends no new value within the time below (or an implausible one), the air conditioner regulates with its own sensor again at once – to the target temperature – until the sensor reports again. Sensors that only send on change should also send cyclically."
                 },
                 {
                     "type": "NumberSpinner",
@@ -85,7 +85,7 @@
                 },
                 {
                     "type": "Label",
-                    "caption": "Contacts can be true/false, a number (rotary handle: 0 = closed, 1 = tilted, 2 = open) or a text (open/tilted/closed). Under \"Switches off when\" you choose per contact whether a tilted window counts."
+                    "caption": "\"Open at value\": leave empty for normal contacts (true or a number above 0 = open). Otherwise enter the value(s) that mean open, separated by commas – e.g. 2 (rotary handle 0 closed / 1 tilted / 2 open, only fully open switches off), 1,2 (tilted or open), 3 (device with 1 closed / 2 tilted / 3 open), false (contact reports true = closed) or offen,gekippt for texts."
                 },
                 {
                     "type": "List",
@@ -110,26 +110,12 @@
                             }
                         },
                         {
-                            "caption": "Switches off when",
-                            "name": "Mode",
-                            "width": "280px",
-                            "add": 0,
+                            "caption": "Open at value (empty = automatic)",
+                            "name": "OpenValues",
+                            "width": "300px",
+                            "add": "",
                             "edit": {
-                                "type": "Select",
-                                "options": [
-                                    {
-                                        "caption": "open or tilted",
-                                        "value": 0
-                                    },
-                                    {
-                                        "caption": "fully open only (tilted does not count)",
-                                        "value": 1
-                                    },
-                                    {
-                                        "caption": "false (reversed contact)",
-                                        "value": 2
-                                    }
-                                ]
+                                "type": "ValidationTextBox"
                             }
                         }
                     ]

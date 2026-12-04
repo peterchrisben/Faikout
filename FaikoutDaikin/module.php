@@ -30,7 +30,7 @@ require_once __DIR__ . '/../libs/FaikoutVersion.php';
  * "Target temperature" then is the desired room temperature, the setpoint of the unit goes to status_unit_temp.
  *
  * Window contacts (Build 6): window open → after the waiting time power off; all closed → power on again,
- * but only if the module switched it off. Per contact: open or tilted / fully open only / reversed.
+ * but only if the module switched it off. Per contact the values that mean "open" can be given (e.g. "2" or "false").
  */
 class FaikoutDaikin extends IPSModule
 {
@@ -68,13 +68,7 @@ class FaikoutDaikin extends IPSModule
     private const ROOM_MAX     = 50.0;
     private const ROOM_DEFAULT = 21.0;   // desired room temperature if nothing is known yet
     private const WINDOW_GRACE = 30;     // after switching off: "on" in a report within this time is not an override
-    // Window contact: what counts as open (list column "Mode")
-    private const CONTACT_OPEN_OR_TILTED = 0;  // true or a number above 0 (rotary handle: tilted counts)
-    private const CONTACT_FULLY_OPEN     = 1;  // rotary handle: only 2 = open, 1 = tilted does not count
-    private const CONTACT_REVERSED       = 2;  // false or 0 = open (contact reports "closed")
-    private const LEVEL_CLOSED = 0;
-    private const LEVEL_TILTED = 1;
-    private const LEVEL_OPEN   = 2;
+    private const OPEN_WORDS   = ['open', 'opened', 'tilted', 'offen', 'geöffnet', 'gekippt', 'true', 'on'];
 
     /** Selection read once per call (the property does not change during a call) */
     private ?array $selection = null;
@@ -1002,7 +996,7 @@ class FaikoutDaikin extends IPSModule
             $this->AddPending('status_autot', $target);
         }
         $this->SendRoomControl(true, true);
-        $this->ShowControlResult(sprintf($this->Translate('Desired room temperature %s – the Faikout regulates with the room sensor.'),
+        $this->ShowControlResult(sprintf($this->Translate('Target temperature %s – the Faikout regulates with the room sensor.'),
             $this->FormatValue('status_temp', $target)));
     }
 
@@ -1043,7 +1037,7 @@ class FaikoutDaikin extends IPSModule
         }
         $this->Publish('command/' . $this->Hostname() . '/control', json_encode(['env' => $temperature, 'target' => $target]));
         $this->SetBuffer('RoomSent', (string) time());
-        $this->SetRoomInfo(sprintf($this->Translate('Sent at %s: room %s, desired %s'), date('H:i:s'),
+        $this->SetRoomInfo(sprintf($this->Translate('Sent at %s: room %s, target %s'), date('H:i:s'),
             $this->FormatValue('status_home', $temperature), $this->FormatValue('status_temp', $target)));
     }
 
@@ -1109,17 +1103,22 @@ class FaikoutDaikin extends IPSModule
 
     // ------------------------------------------------------------ window contacts
 
-    /** Selected window contacts that exist: [['id' => …, 'mode' => CONTACT_…], …] */
+    /**
+     * Selected window contacts that exist: [['id' => …, 'open' => [values meaning open] or [] = automatic], …]
+     * Column "OpenValues": comma separated, e.g. "2", "1,2", "false", "offen,gekippt"; empty = automatic.
+     */
     private function WindowContacts(): array
     {
         $rows = json_decode($this->ReadPropertyString('WindowContacts'), true);
         $contacts = [];
         foreach (is_array($rows) ? $rows : [] as $row) {
             $id = (int) ($row['VariableID'] ?? 0);
-            if ($id > 0 && IPS_VariableExists($id)) {
-                $mode = (int) ($row['Mode'] ?? (!empty($row['Inverted']) ? self::CONTACT_REVERSED : self::CONTACT_OPEN_OR_TILTED));
-                $contacts[] = ['id' => $id, 'mode' => $mode];
+            if ($id <= 0 || !IPS_VariableExists($id)) {
+                continue;
             }
+            $text = (string) ($row['OpenValues'] ?? (!empty($row['Inverted']) ? 'false' : ''));
+            $values = array_values(array_filter(array_map(fn ($v) => strtolower(trim($v)), preg_split('/[,;]/', $text)), 'strlen'));
+            $contacts[] = ['id' => $id, 'open' => $values];
         }
         return $contacts;
     }
@@ -1127,13 +1126,7 @@ class FaikoutDaikin extends IPSModule
     private function WindowOpen(): bool
     {
         foreach ($this->WindowContacts() as $contact) {
-            $level = $this->ContactLevel(GetValue($contact['id']));
-            $open = match ($contact['mode']) {
-                self::CONTACT_FULLY_OPEN => $level >= self::LEVEL_OPEN,
-                self::CONTACT_REVERSED   => $level === self::LEVEL_CLOSED,
-                default                  => $level > self::LEVEL_CLOSED
-            };
-            if ($open) {
+            if ($this->ContactOpen(GetValue($contact['id']), $contact['open'])) {
                 return true;
             }
         }
@@ -1141,23 +1134,34 @@ class FaikoutDaikin extends IPSModule
     }
 
     /**
-     * 0 closed, 1 tilted, 2 open – from true/false, a number (rotary handle 0/1/2) or a text.
-     * A plain contact (true or any number above 0) is "open".
+     * Automatic: true, a number above 0 or a text such as "offen"/"gekippt" is open.
+     * With values given: open if the current value is one of them (numbers compared as numbers).
      */
-    private function ContactLevel($value): int
+    private function ContactOpen($value, array $openValues): bool
     {
-        if (is_bool($value)) {
-            return $value ? self::LEVEL_OPEN : self::LEVEL_CLOSED;
+        if ($openValues === []) {
+            if (is_bool($value)) {
+                return $value;
+            }
+            if (is_int($value) || is_float($value) || is_numeric($value)) {
+                return (float) $value > 0;
+            }
+            return in_array(strtolower(trim((string) $value)), self::OPEN_WORDS, true);
         }
-        if (is_int($value) || is_float($value) || is_numeric($value)) {
-            $number = (float) $value;
-            return $number <= 0 ? self::LEVEL_CLOSED : ($number < 2 ? self::LEVEL_TILTED : self::LEVEL_OPEN);
+        foreach ($openValues as $open) {
+            if (is_bool($value)) {
+                if (($value && in_array($open, ['true', '1'], true)) || (!$value && in_array($open, ['false', '0'], true))) {
+                    return true;
+                }
+            } elseif ((is_int($value) || is_float($value) || is_numeric($value)) && is_numeric($open)) {
+                if ((float) $value === (float) $open) {
+                    return true;
+                }
+            } elseif (strtolower(trim((string) $value)) === $open) {
+                return true;
+            }
         }
-        $text = strtolower(trim((string) $value));
-        if (in_array($text, ['tilted', 'gekippt'], true)) {
-            return self::LEVEL_TILTED;
-        }
-        return in_array($text, ['open', 'opened', 'offen', 'geöffnet', 'true', 'on'], true) ? self::LEVEL_OPEN : self::LEVEL_CLOSED;
+        return false;
     }
 
     /** A contact changed (or the configuration): start the waiting time, or switch on again when all are closed. */

@@ -115,13 +115,13 @@ Der Fühler im Innengerät sitzt meist oben unter der Decke und misst oft ein pa
 
 **Was passiert:**
 
-- Das Modul schickt jede Minute (und sofort, wenn sich der Wert ändert) die Raumtemperatur und die gewünschte Temperatur an den Faikout (`command/<host>/control`).
+- Das Modul schickt jede Minute (und sofort, wenn sich der Wert ändert) die Raum- und die Solltemperatur an den Faikout (`command/<host>/control`).
 - Der Faikout stellt daraufhin den Sollwert des Klimageräts selbst nach – z. B. 24 °C am Gerät, damit es im Raum 22 °C werden. Das ist die eingebaute Regelung der Faikout-Firmware.
-- **„Solltemperatur“ ist jetzt die gewünschte Raumtemperatur.** Sie springt nicht mit, wenn der Faikout am Gerät nachstellt. Den Wert am Gerät zeigt die zusätzliche Variable **„Sollwert am Gerät“**. Beim ersten Einschalten startet die Wunschtemperatur beim bisherigen Sollwert.
+- **„Solltemperatur“ gilt jetzt für den Raum**, gemessen mit deinem Fühler. Sie springt nicht mit, wenn der Faikout am Gerät nachstellt. Den Wert am Gerät zeigt die zusätzliche Variable **„Sollwert am Gerät“**. Beim ersten Einschalten startet die Solltemperatur beim bisherigen Sollwert des Geräts (ohne Meldung vom Gerät bei 21 °C).
 - „Referenztemperatur“ (`status_env`) zeigt, welche Temperatur der Faikout gerade verwendet – daran sieht man, dass der eigene Fühler ankommt.
 - Ist die **Faikout-Automatik** aktiv (freigegeben und Bereich > 0), regelt der Faikout auf deren Solltemperatur. Dann folgt „Solltemperatur“ der Automatik-Solltemperatur, und eine Änderung stellt beide um.
 
-**Wenn der Fühler ausfällt:** Unter „Fühler meldet spätestens alle (Min.)“ (Standard 30) steht, wie oft der Fühler spätestens einen Wert liefert. Kommt in dieser Zeit kein neuer Wert – oder ein unplausibler außerhalb −20…50 °C –, regelt das Klimagerät **sofort wieder mit seinem eigenen Fühler**, und zwar auf die gewünschte Temperatur. Im Meldungsfenster steht dann eine Warnung, im Formular der Grund. Meldet der Fühler wieder, regelt der Faikout wieder mit ihm. Fühler, die nur bei Änderung senden (z. B. manche KNX-Geräte), sollten zusätzlich zyklisch senden, sonst die Zeit entsprechend lang einstellen. Wird der Fühler im Formular entfernt, übernimmt das Klimagerät nach spätestens 10 Minuten wieder selbst.
+**Wenn der Fühler ausfällt:** Unter „Fühler meldet spätestens alle (Min.)“ (Standard 30) steht, wie oft der Fühler spätestens einen Wert liefert. Kommt in dieser Zeit kein neuer Wert – oder ein unplausibler außerhalb −20…50 °C –, regelt das Klimagerät **sofort wieder mit seinem eigenen Fühler**, und zwar auf die Solltemperatur. Im Meldungsfenster steht dann eine Warnung, im Formular der Grund. Meldet der Fühler wieder, regelt der Faikout wieder mit ihm. Fühler, die nur bei Änderung senden (z. B. manche KNX-Geräte), sollten zusätzlich zyklisch senden, sonst die Zeit entsprechend lang einstellen. Wird der Fühler im Formular entfernt, übernimmt das Klimagerät nach spätestens 10 Minuten wieder selbst.
 
 ## 6. Fensterkontakte
 
@@ -130,10 +130,18 @@ Im Formular unter „Fensterkontakte“ einen oder mehrere Kontakte eintragen un
 - **Ein Fenster geht auf:** Nach der Wartezeit schaltet das Modul das Klimagerät aus – wenn es läuft. Wird das Fenster vorher geschlossen, passiert nichts.
 - **Alle Fenster wieder zu:** Das Klimagerät geht wieder an, aber nur, wenn das Modul es ausgeschaltet hat. Betriebsart und Temperatur behält das Gerät selbst.
 - **Bei offenem Fenster von Hand eingeschaltet:** Das Modul lässt es an, bis alle Fenster einmal zu waren.
-- **Kontaktarten:** Ja/Nein-Kontakte (`true` = offen), Drehgriffe mit drei Zuständen (0 = zu, 1 = gekippt, 2 = offen, z. B. Homematic) oder Texte (offen/gekippt/zu). In der Spalte **„Schaltet ab bei“** wählst du je Kontakt:
-  - **offen oder gekippt** (Standard) – jedes nicht geschlossene Fenster schaltet ab
-  - **nur ganz offen** – ein gekipptes Fenster (1) zählt nicht, erst ganz offen (2)
-  - **false (umgekehrter Kontakt)** – für Kontakte, die `true` = zu melden
+- **Kontaktarten – Spalte „Offen bei Wert“:** Bei normalen Kontakten leer lassen: `true` oder eine Zahl über 0 bedeutet offen (Texte wie „offen“/„gekippt“ ebenso). Meldet ein Kontakt anders, trägst du die Werte ein, die „offen“ bedeuten, mit Komma getrennt:
+
+  | Kontakt | Offen bei Wert |
+  |---|---|
+  | Ja/Nein, `true` = offen | *(leer)* |
+  | Ja/Nein, `true` = zu | `false` |
+  | Drehgriff 0 zu / 1 gekippt / 2 offen, gekippt soll mit abschalten | *(leer)* oder `1,2` |
+  | Drehgriff 0 zu / 1 gekippt / 2 offen, nur ganz offen schaltet ab | `2` |
+  | Gerät mit 1 zu / 2 gekippt / 3 offen | `3` bzw. `2,3` |
+  | Text „Offen“/„Gekippt“/„Geschlossen“ | `offen` bzw. `offen,gekippt` |
+
+  Bei KNX hat ein Fenster oft zwei Ja/Nein-Kontakte („offen“ und „gekippt“): Soll gekippt mit abschalten, beide eintragen, sonst nur „offen“.
 - Die Variable „Fenster offen“ zeigt den Zustand aller Kontakte zusammen.
 
 ## 7. Energie-Manager von Symcon
