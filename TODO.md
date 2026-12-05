@@ -27,3 +27,7 @@
 | Raumfühler: Ausfall | Zyklus auf 5 min, Fühler 6 min nichts senden lassen → Warnung, „Referenztemperatur“ leer, Gerät regelt mit eigenem Fühler auf die Solltemperatur; Fühler sendet wieder → zurück | Build 6 | offen |
 | Fensterkontakt | Fenster auf → nach Wartezeit aus; zu → wieder an; von Hand an bei offenem Fenster bleibt an | Build 6 | offen |
 | Energie-Manager | Klimagerät als Verbraucher eintragen (Eingeschaltet / Aktuelle Leistung) → schaltet bei Überschuss | Build 6 | offen |
+| lockmode | Raumfühler einrichten → Meldung „lockmode eingeschaltet“, Faikout wechselt nicht mehr aufs Kühlen; Schalter unter „Einstellungen des Faikout“ zeigt an | Build 7 | offen |
+| Multisplit mit Raumfühler | Alle Innengeräte heizen, keins schaltet ab (Detlev, Martin) | Build 7 | offen |
+| Absenkung | Absenken um 2 eintragen, Schalter an → Sollwert am Gerät −2 (Kühlen +2), Solltemperatur bleibt; aus → zurück | Build 7 | offen |
+| Grenzen t.min/t.max | Debug `setting/<host>` ansehen: kommen t.min/t.max an? Solltemperatur lässt sich nicht darüber hinaus stellen | Build 7 | offen |

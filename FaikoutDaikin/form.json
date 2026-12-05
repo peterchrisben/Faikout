@@ -58,7 +58,7 @@
                 },
                 {
                     "type": "Label",
-                    "caption": "If the sensor sends no new value within the time below (or an implausible one), the air conditioner regulates with its own sensor again at once – to the target temperature – until the sensor reports again. Sensors that only send on change should also send cyclically."
+                    "caption": "If the sensor sends no new value within the time below (or an implausible one), the air conditioner regulates with its own sensor again at once – to the target temperature – until the sensor reports again. Battery sensors such as the Shelly H&T Gen3 often report only every 2 hours when nothing changes – hence the default of 150 minutes."
                 },
                 {
                     "type": "NumberSpinner",
@@ -162,6 +162,25 @@
                     "type": "Label",
                     "name": "WindowInfo",
                     "caption": ""
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Setback",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "The switch \"Setback\" (variable under the instance) lowers the target by this value – when cooling it raises it. Switch it e.g. at night with a weekly schedule or when nobody is at home. \"Target temperature\" itself stays and applies again when the switch is off; the value at the unit is shown as \"Setpoint at the unit\". 0 = no setback. Requires \"Allow control\"."
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "SetbackDelta",
+                    "caption": "Setback by (°C)",
+                    "minimum": 0,
+                    "maximum": 10,
+                    "digits": 1,
+                    "width": "260px"
                 }
             ]
         },
@@ -288,10 +307,19 @@
                     ]
                 },
                 {
+                    "type": "CheckBox",
+                    "name": "DevLockmode",
+                    "caption": "Do not switch heating/cooling"
+                },
+                {
+                    "type": "Label",
+                    "caption": "With an own room sensor the Faikout would otherwise switch between heating and cooling by itself – this works against a tiled stove and stops indoor units of a multi-split system. Switched on automatically when the room sensor is set up."
+                },
+                {
                     "type": "Button",
                     "caption": "Send to the Faikout",
                     "confirm": "Send these settings to the Faikout?",
-                    "onClick": "IPS_RequestAction($id, 'SendSettings', json_encode(['reporting' => $DevReporting, 'livestatus' => $DevLivestatus, 'haenable' => $DevHA]));"
+                    "onClick": "IPS_RequestAction($id, 'SendSettings', json_encode(['reporting' => $DevReporting, 'livestatus' => $DevLivestatus, 'haenable' => $DevHA, 'lockmode' => $DevLockmode]));"
                 },
                 {
                     "type": "Button",

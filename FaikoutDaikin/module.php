@@ -29,6 +29,9 @@ require_once __DIR__ . '/../libs/FaikoutVersion.php';
  * tcontrol sets the unit to the desired temperature (controlstop).
  * "Target temperature" then is the desired room temperature, the setpoint of the unit goes to status_unit_temp.
  *
+ * Setback (Build 7): switch "setback" lowers the target by SetbackDelta (cooling: raises it). "Target temperature"
+ * stays the normal target; the module owns it (like with the room sensor) and the unit setpoint goes to status_unit_temp.
+ *
  * Window contacts (Build 6): window open → after the waiting time power off; all closed → power on again,
  * but only if the module switched it off. Per contact the values that mean "open" can be given (e.g. "2" or "false").
  */
@@ -82,7 +85,8 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterPropertyString('ValueSelection', '[]');
         $this->RegisterPropertyBoolean('AllowControl', false);
         $this->RegisterPropertyInteger('RoomSensor', 0);
-        $this->RegisterPropertyInteger('RoomSensorTimeout', 30);
+        $this->RegisterPropertyInteger('RoomSensorTimeout', 150); // Shelly H&T Gen3 & co. report only every 2 h when nothing changes
+        $this->RegisterPropertyFloat('SetbackDelta', 0);            // 0 = no setback
         $this->RegisterPropertyString('WindowContacts', '[]');      // yes/no contacts: VariableID, Inverted
         $this->RegisterPropertyString('WindowValueContacts', '[]'); // contacts with several states: VariableID, OpenValues
         $this->RegisterPropertyInteger('WindowDelay', 60);
@@ -104,6 +108,9 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterAttributeFloat('RoomTarget', 0);
         $this->RegisterAttributeString('RoomInfo', '');
         $this->RegisterAttributeBoolean('RoomFallback', false);
+        $this->RegisterAttributeBoolean('LockModeSet', false);
+        $this->RegisterAttributeBoolean('SetbackOn', false);
+        $this->RegisterAttributeFloat('LastUnitCommand', 0);   // setpoint last sent to the unit without room sensor
         // Window contacts: switched off by the module / switched on by hand while open
         $this->RegisterAttributeBoolean('WindowPaused', false);
         $this->RegisterAttributeInteger('WindowPausedAt', 0);
@@ -129,11 +136,17 @@ class FaikoutDaikin extends IPSModule
         $host = $this->Hostname();
         $this->SetReceiveDataFilter($this->ReceiveFilter($host, $this->DeviceID()));
         $this->RegisterLinkedVariables();
+        if ($this->ReadAttributeBoolean('SetbackOn') && !$this->SetbackConfigured()) {
+            $this->EndSetbackWithoutFunction();
+        }
         if (!$this->RoomSensorActive()) {
-            // Next time the desired temperature starts again from the setpoint of the unit
-            $this->WriteAttributeFloat('RoomTarget', 0);
             $this->WriteAttributeString('RoomInfo', '');
             $this->WriteAttributeBoolean('RoomFallback', false);
+            $this->WriteAttributeBoolean('LockModeSet', false);
+        }
+        if (!$this->ModuleOwnsTarget()) {
+            // Next time the target starts again from the setpoint of the unit
+            $this->WriteAttributeFloat('RoomTarget', 0);
         }
         $this->MaintainValues();
 
@@ -201,7 +214,7 @@ class FaikoutDaikin extends IPSModule
                 $this->ReloadSettings();
                 return;
         }
-        if ($Ident === 'status_temp' && $this->RoomSensorActive()) {
+        if ($Ident === 'status_temp' && $this->ModuleOwnsTarget()) {
             $this->SetRoomTarget($Value);
             return;
         }
@@ -211,6 +224,10 @@ class FaikoutDaikin extends IPSModule
         }
         if (isset(FaikoutCatalog::SETTING_CONTROLS[$Ident])) {
             $this->ControlSetting($Ident, (bool) $Value);
+            return;
+        }
+        if ($Ident === 'setback') {
+            $this->SetSetback((bool) $Value);
             return;
         }
         if (in_array($Ident, FaikoutCatalog::LOCAL_CONTROLS, true)) {
@@ -368,20 +385,24 @@ class FaikoutDaikin extends IPSModule
         if (!is_array($payload)) {
             return;
         }
-        $roomSensor = $this->RoomSensorActive();
+        $owned = $this->ModuleOwnsTarget();
+        $modeBefore = $this->CurrentMode();
         foreach (FaikoutCatalog::STATUS_FIELDS as $field => $ident) {
             if (!array_key_exists($field, $payload)) {
                 continue;
             }
-            if ($ident === 'status_temp' && $roomSensor) {
-                // The Faikout moves the setpoint of the unit itself; "Target temperature" stays the desired room temperature
+            if ($ident === 'status_temp' && $owned) {
+                // The setpoint of the unit is moved (room sensor, setback); "Target temperature" stays the normal target
                 $this->StoreValue('status_unit_temp', $payload[$field], $report);
                 continue;
             }
             $this->StoreValue($ident, $payload[$field], $report);
         }
-        if ($roomSensor) {
+        if ($owned) {
             $this->FollowRoomTarget($payload);
+            if ($this->SetbackActive() && $modeBefore !== null && $this->CurrentMode() !== $modeBefore) {
+                $this->ApplyTarget(); // heating ↔ cooling: the setback goes the other way
+            }
         }
         if (array_key_exists('power', $payload) && $this->ToBool($payload['power'], $report) === true) {
             $this->PowerOnReported();
@@ -405,12 +426,21 @@ class FaikoutDaikin extends IPSModule
         }
         $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
         $known = is_array($known) ? $known : [];
-        foreach (['reporting', 'livestatus', 'haenable', 'ha', 'fixstatus', 'autoe'] as $key) {
-            if (array_key_exists($key, $payload)) {
+        foreach (['reporting', 'livestatus', 'haenable', 'ha', 'fixstatus', 'autoe', 'lockmode'] as $key) {
+            if (array_key_exists($key, $payload) && !is_array($payload[$key])) {
                 $known[$key === 'ha' ? 'haenable' : $key] = $payload[$key];
             }
         }
+        $rangeBefore = $this->TempRange();
+        $known = array_merge($known, self::TempLimitsFrom($payload));
         $this->WriteAttributeString('DeviceSettings', json_encode($known));
+        if ($this->TempRange() !== $rangeBefore) {
+            foreach (['status_temp', 'status_autot'] as $ident) {
+                if (@$this->GetIDForIdent($ident) !== false) {
+                    $this->RegisterValue($ident); // slider follows t.min/t.max of the Faikout
+                }
+            }
+        }
         $this->UpdateFormField('DeviceInfo', 'caption', $this->DeviceInfoText());
         foreach (FaikoutCatalog::SETTING_CONTROLS as $ident => $field) {
             if (array_key_exists($field, $payload)) {
@@ -537,6 +567,9 @@ class FaikoutDaikin extends IPSModule
                 $this->UnregisterVariable($ident);
             }
         }
+        if (@$this->GetIDForIdent('setback') !== false && $this->GetValue('setback') !== $this->ReadAttributeBoolean('SetbackOn')) {
+            $this->SetValue('setback', $this->ReadAttributeBoolean('SetbackOn'));
+        }
         if (@$this->GetIDForIdent('silentModeOnStart') !== false) {
             $option = $this->ReadAttributeBoolean('silentModeOnStart');
             if ($this->GetValue('silentModeOnStart') !== $option) {
@@ -579,6 +612,9 @@ class FaikoutDaikin extends IPSModule
                     return $this->Enumeration(self::FAN_TEXTS);
             }
             [, , $min, $max, $step] = FaikoutCatalog::CONTROLS[$controlIdent];
+            if ($kind === 'temp') {
+                [$min, $max] = $this->TempRange();
+            }
             [$suffix, $digits] = self::UNITS[$kind] ?? ['', 0];
             return [
                 'PRESENTATION' => VARIABLE_PRESENTATION_SLIDER,
@@ -709,6 +745,11 @@ class FaikoutDaikin extends IPSModule
             'livestatus' => (bool) ($input['livestatus'] ?? false),
             'haenable'   => (bool) ($input['haenable'] ?? true)
         ];
+        // lockmode only when known or ticked – an unknown setting shown as "off" must not switch it off
+        $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
+        if (array_key_exists('lockmode', $input) && (!empty($input['lockmode']) || (is_array($known) && array_key_exists('lockmode', $known)))) {
+            $settings['lockmode'] = (bool) $input['lockmode'];
+        }
         $this->Publish('setting/' . $this->Hostname(), json_encode($settings));
         $this->Publish('setting/' . $this->Hostname(), '');
         $this->ShowControlResult($this->Translate('Settings sent to the Faikout.'));
@@ -784,6 +825,9 @@ class FaikoutDaikin extends IPSModule
                 return self::FAN_LETTERS[(int) $value];
         }
         [, , $min, $max, $step] = $control;
+        if (in_array($ident, ['status_temp', 'status_autot'], true)) {
+            [$min, $max] = $this->TempRange();
+        }
         if (!is_numeric($value) || (float) $value < $min || (float) $value > $max) {
             throw new Exception(sprintf($this->Translate('%s must be between %s and %s.'), $this->ValueName($ident), (string) $min, (string) $max));
         }
@@ -966,7 +1010,7 @@ class FaikoutDaikin extends IPSModule
      */
     private function RoomTarget(?float $deviceSetpoint = null): float
     {
-        [, , $min, $max] = FaikoutCatalog::CONTROLS['status_temp'];
+        [$min, $max] = $this->TempRange();
         $target = $this->ReadAttributeFloat('RoomTarget');
         if ($target >= $min && $target <= $max) {
             return $target;
@@ -984,33 +1028,76 @@ class FaikoutDaikin extends IPSModule
         return $start;
     }
 
-    /** "Target temperature" changed while the room sensor is active: new desired room temperature. */
+    /** "Target temperature" changed while the module owns it (room sensor or setback): new normal target. */
     private function SetRoomTarget($value): void
     {
         $this->RequireControl();
         $target = (float) $this->CommandValue('status_temp', $value);
         $this->WriteAttributeFloat('RoomTarget', $target);
         $this->StoreValue('status_temp', $target);
-        if ($this->AutoActive()) {
-            // Faikout auto regulates to autot and ignores our target → keep autot in step
-            $this->Publish('command/' . $this->Hostname(), json_encode(['autot' => $target]));
-            $this->AddPending('status_autot', $target);
+        $this->ApplyTarget();
+        if ($this->RoomSensorActive()) {
+            $this->ShowControlResult(sprintf($this->Translate('Target temperature %s – the Faikout regulates with the room sensor.'),
+                $this->FormatValue('status_temp', $target)) . $this->SetbackNote());
+        } else {
+            $this->ShowControlResult(sprintf($this->Translate('Sent: %s → %s'), $this->ValueName('status_temp'),
+                $this->FormatValue('status_temp', $target)) . $this->SetbackNote());
         }
-        $this->SendRoomControl(true, true);
-        $this->ShowControlResult(sprintf($this->Translate('Target temperature %s – the Faikout regulates with the room sensor.'),
-            $this->FormatValue('status_temp', $target)));
+    }
+
+    /**
+     * Brings the effective target (normal target ± setback) to the Faikout:
+     * with room sensor via command/<host>/control, otherwise as setpoint of the unit.
+     * With Faikout auto (which regulates to autot) autot is moved along.
+     */
+    private function ApplyTarget(): void
+    {
+        $effective = $this->EffectiveTarget();
+        if ($this->AutoActive()) {
+            $this->Publish('command/' . $this->Hostname(), json_encode(['autot' => $effective]));
+            $this->AddPending('status_autot', $effective);
+        }
+        if ($this->RoomSensorActive()) {
+            $this->SendRoomControl(true, true);
+            return;
+        }
+        if ($this->Hostname() === '' || !$this->HasActiveParent()) {
+            return;
+        }
+        $this->WriteAttributeFloat('LastUnitCommand', $effective);
+        $this->Publish('command/' . $this->Hostname(), json_encode(['temp' => $effective]));
+        $this->AddPending('status_unit_temp', $effective);
+    }
+
+    /** Normal target ± setback, within the range of the unit. */
+    private function EffectiveTarget(): float
+    {
+        [$min, $max] = $this->TempRange();
+        return max($min, min($max, $this->RoomTarget() + $this->SetbackOffset()));
     }
 
     /** Keeps "Target temperature" on the desired room temperature; with Faikout auto it follows autot. */
     private function FollowRoomTarget(array $payload): void
     {
-        [, , $min, $max] = FaikoutCatalog::CONTROLS['status_temp'];
+        [$min, $max] = $this->TempRange();
+        $offset = $this->SetbackOffset();
         $autot = $payload['autot'] ?? null;
-        if (is_numeric($autot) && (float) $autot >= $min && (float) $autot <= $max && $this->AutoActive()) {
-            $this->WriteAttributeFloat('RoomTarget', round((float) $autot * 2) / 2);
-        }
         $device = isset($payload['temp']) && is_numeric($payload['temp']) ? (float) $payload['temp'] : null;
-        $this->StoreValue('status_temp', $this->RoomTarget($device));
+        if (is_numeric($autot) && (float) $autot >= $min && (float) $autot <= $max && $this->AutoActive()) {
+            $this->WriteAttributeFloat('RoomTarget', $this->Clamp((float) $autot - $offset));
+        } elseif ($device !== null && !$this->RoomSensorActive() && $this->ReadAttributeFloat('RoomTarget') > 0
+            && abs($device - $this->ReadAttributeFloat('LastUnitCommand')) > 0.05) {
+            // Without room sensor the unit keeps its setpoint: a change by remote control is the new target
+            $this->WriteAttributeFloat('RoomTarget', $this->Clamp($device - $offset));
+            $this->WriteAttributeFloat('LastUnitCommand', $device);
+        }
+        $this->StoreValue('status_temp', $this->RoomTarget($device === null ? null : $device - $offset));
+    }
+
+    private function Clamp(float $value): float
+    {
+        [$min, $max] = $this->TempRange();
+        return max($min, min($max, round($value * 2) / 2));
     }
 
     /**
@@ -1023,10 +1110,11 @@ class FaikoutDaikin extends IPSModule
         if (!$this->RoomSensorActive() || !$this->HasActiveParent()) {
             return;
         }
+        $this->EnsureLockMode();
         if (!$force && time() - (int) $this->GetBuffer('RoomSent') < self::ROOM_MIN_GAP) {
             return;
         }
-        $target = $this->RoomTarget();
+        $target = $this->EffectiveTarget();
         [$temperature, $problem] = $this->RoomSensorReading();
         if ($temperature === null) {
             $this->RoomSensorFailed($problem, $target, $targetChanged);
@@ -1039,7 +1127,7 @@ class FaikoutDaikin extends IPSModule
         $this->Publish('command/' . $this->Hostname() . '/control', json_encode(['env' => $temperature, 'target' => $target]));
         $this->SetBuffer('RoomSent', (string) time());
         $this->SetRoomInfo(sprintf($this->Translate('Sent at %s: room %s, target %s'), date('H:i:s'),
-            $this->FormatValue('status_home', $temperature), $this->FormatValue('status_temp', $target)));
+            $this->FormatValue('status_home', $temperature), $this->FormatValue('status_temp', $target)) . $this->SetbackNote());
     }
 
     /**
@@ -1058,6 +1146,27 @@ class FaikoutDaikin extends IPSModule
             $this->LogMessage(sprintf($this->Translate('Room sensor: %s – the air conditioner regulates with its own sensor.'), $problem), KL_WARNING);
         }
         $this->SetRoomInfo(sprintf($this->Translate('Own sensor of the unit: %s.'), $problem));
+    }
+
+    /**
+     * With an external sensor the Faikout switches between heating and cooling by itself (Faikout.c controlstart).
+     * That works against a tiled stove and breaks multi-split (indoor units in different modes → unit stops).
+     * So once per activation of the room sensor the setting "lockmode" is switched on; it can be switched off again
+     * under "Settings of the Faikout".
+     */
+    private function EnsureLockMode(): void
+    {
+        if ($this->ReadAttributeBoolean('LockModeSet')) {
+            return;
+        }
+        $this->WriteAttributeBoolean('LockModeSet', true);
+        $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
+        if (is_array($known) && ($known['lockmode'] ?? false) === true) {
+            return;
+        }
+        $this->Publish('setting/' . $this->Hostname(), json_encode(['lockmode' => true]));
+        $this->Publish('setting/' . $this->Hostname(), '');
+        $this->LogMessage($this->Translate('Room sensor: heating/cooling is no longer switched automatically (Faikout setting "lockmode" switched on).'), KL_MESSAGE);
     }
 
     /** [temperature or null, reason] – an old or implausible value is not sent. */
@@ -1100,6 +1209,101 @@ class FaikoutDaikin extends IPSModule
         }
         $info = $this->ReadAttributeString('RoomInfo');
         return $info !== '' ? $info : $this->Translate('Waiting for the first transmission.');
+    }
+
+    // ------------------------------------------------------------ setback and target range
+
+    /** The module keeps "Target temperature" itself (room sensor or setback set up). */
+    private function ModuleOwnsTarget(): bool
+    {
+        return $this->RoomSensorActive() || $this->SetbackConfigured();
+    }
+
+    private function SetbackConfigured(): bool
+    {
+        return $this->ReadPropertyFloat('SetbackDelta') > 0 && $this->ControlAllowed() && $this->Hostname() !== '';
+    }
+
+    private function SetbackActive(): bool
+    {
+        return $this->SetbackConfigured() && $this->ReadAttributeBoolean('SetbackOn');
+    }
+
+    /** Heating: lower the target; cooling and drying: raise it. */
+    private function SetbackOffset(): float
+    {
+        if (!$this->SetbackActive()) {
+            return 0.0;
+        }
+        $delta = $this->ReadPropertyFloat('SetbackDelta');
+        return in_array($this->CurrentMode(), [FaikoutCatalog::MODES['C'], FaikoutCatalog::MODES['D']], true) ? $delta : -$delta;
+    }
+
+    private function CurrentMode(): ?int
+    {
+        $id = @$this->GetIDForIdent('status_mode');
+        return $id === false ? null : (int) GetValue($id);
+    }
+
+    private function SetSetback(bool $on): void
+    {
+        $this->RequireControl();
+        if (!$this->SetbackConfigured()) {
+            throw new Exception($this->Translate('Setback: enter by how many degrees under "Setback" in the instance first.'));
+        }
+        $this->WriteAttributeBoolean('SetbackOn', $on);
+        if (@$this->GetIDForIdent('setback') !== false) {
+            $this->SetValue('setback', $on);
+        }
+        $this->ApplyTarget();
+        $text = $on ? $this->Translate('Setback on – the air conditioner now regulates to %s.') : $this->Translate('Setback off – back to %s.');
+        $this->ShowControlResult(sprintf($text, $this->FormatValue('status_temp', $this->EffectiveTarget())));
+    }
+
+    /** Setback was on, but the function was removed (value 0, control withdrawn): back to the normal target. */
+    private function EndSetbackWithoutFunction(): void
+    {
+        $this->WriteAttributeBoolean('SetbackOn', false);
+        $target = $this->ReadAttributeFloat('RoomTarget');
+        if ($target > 0 && $this->ControlAllowed() && !$this->RoomSensorActive() && $this->Hostname() !== '' && $this->HasActiveParent()) {
+            $this->Publish('command/' . $this->Hostname(), json_encode(['temp' => $target]));
+        }
+    }
+
+    private function SetbackNote(): string
+    {
+        return $this->SetbackActive() ? ' ' . sprintf($this->Translate('(setback active: %s)'), $this->FormatValue('status_temp', $this->EffectiveTarget())) : '';
+    }
+
+    /**
+     * Range of the target temperature: t.min/t.max of the Faikout if reported, otherwise 16–32.
+     * The name in setting/<host> is not documented – "tmin", "t.min" and {"t": {"min"}} are accepted.
+     */
+    private function TempRange(): array
+    {
+        [, , $min, $max] = FaikoutCatalog::CONTROLS['status_temp'];
+        $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
+        if (is_array($known) && isset($known['tmin'], $known['tmax'])) {
+            $low = (float) $known['tmin'];
+            $high = (float) $known['tmax'];
+            if ($low >= 10 && $high <= 35 && $low < $high) {
+                return [$low, $high];
+            }
+        }
+        return [$min, $max];
+    }
+
+    /** t.min / t.max from a settings message, in whichever form it comes. */
+    private static function TempLimitsFrom(array $payload): array
+    {
+        $limits = [];
+        foreach (['min', 'max'] as $side) {
+            $value = $payload['t' . $side] ?? $payload['t.' . $side] ?? (is_array($payload['t'] ?? null) ? ($payload['t'][$side] ?? null) : null);
+            if (is_numeric($value)) {
+                $limits['t' . $side] = (float) $value;
+            }
+        }
+        return $limits;
     }
 
     // ------------------------------------------------------------ window contacts
@@ -1302,7 +1506,10 @@ class FaikoutDaikin extends IPSModule
             return $this->ControlAllowed();
         }
         if ($ident === 'status_unit_temp') {
-            return $this->RoomSensorActive() && in_array($ident, $this->SeenList(), true);
+            return $this->ModuleOwnsTarget() && in_array($ident, $this->SeenList(), true);
+        }
+        if ($ident === 'setback') {
+            return $this->SetbackConfigured();
         }
         if ($ident === 'window_open') {
             return $this->WindowContacts() !== [];
@@ -1378,8 +1585,9 @@ class FaikoutDaikin extends IPSModule
                 case 'DevReporting':
                 case 'DevLivestatus':
                 case 'DevHA':
+                case 'DevLockmode':
                     $settings = json_decode($this->ReadAttributeString('DeviceSettings'), true);
-                    $key = ['DevReporting' => 'reporting', 'DevLivestatus' => 'livestatus', 'DevHA' => 'haenable'][$item['name']];
+                    $key = ['DevReporting' => 'reporting', 'DevLivestatus' => 'livestatus', 'DevHA' => 'haenable', 'DevLockmode' => 'lockmode'][$item['name']];
                     if (is_array($settings) && array_key_exists($key, $settings)) {
                         $item['value'] = $item['name'] === 'DevReporting' ? (int) $settings[$key] : (bool) $settings[$key];
                     }

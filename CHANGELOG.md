@@ -2,6 +2,20 @@
 
 ## Version 2.1
 
+### Build 7 (05.12.2026)
+
+#### Geändert
+- **Raumfühler: Heizen/Kühlen wird nicht mehr automatisch gewechselt.** Mit externem Fühler wechselte der Faikout selbst zwischen Heizen und Kühlen – gegen einen Kachelofen und bei Multisplit schädlich (Innengerät mit anderer Betriebsart schaltet ab; Rückmeldungen Martin und Detlev). Das Modul schaltet beim Einrichten des Raumfühlers die Faikout-Einstellung `lockmode` ein (Meldung im Meldungsfenster), einmal je Einrichtung.
+- „Fühler meldet spätestens alle (Min.)“: Standard 150 statt 30 Minuten – Shelly H&T Gen3 melden bei gleichbleibender Temperatur nur alle 2 Stunden. Bestehende Instanzen behalten ihren Wert.
+
+#### Neu
+- **Absenkung:** Schalter „Absenkung“ (`setback`) senkt die Solltemperatur um einen einstellbaren Wert (beim Kühlen/Trocknen hebt er sie an), z. B. per Wochenplan (Wunsch Detlev). „Solltemperatur“ bleibt die normale Temperatur, der Wert am Gerät steht in „Sollwert am Gerät“; Änderungen per Fernbedienung werden als neue Solltemperatur übernommen. Mit Raumfühler wirkt die Absenkung auf die Raumtemperatur.
+- **Grenzen der Solltemperatur aus dem Faikout:** Meldet der Faikout `t.min`/`t.max`, gelten diese für Solltemperatur und Schieberegler (Wunsch Detlev; sonst 16–32 °C).
+- „Einstellungen des Faikout“: Schalter „Heizen/Kühlen nicht autom. wechseln“ (`lockmode`). Wird nur gesendet, wenn er angehakt oder der Wert des Faikout bekannt ist.
+
+#### Dokumentation
+- README: Abschnitt „Feinabstimmung“ (Fühlerplatz, `heat.over`/`heat.back`, `t.heatmax`, Fernbedienung), Abschnitt „Absenkung“.
+
 ### Build 6 (03.12.2026)
 
 #### Neu

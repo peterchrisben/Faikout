@@ -502,9 +502,14 @@ check('Raumfühler ohne Freigabe: Hinweis', findItem($form['elements'], 'RoomSen
 check('Raumfühler als Referenz angemeldet', in_array($sensor, refs($r), true));
 check('Raumfühler-Updates abonniert', in_array(VM_UPDATE, Stub::$instances[$r]->GetMessageList()[$sensor] ?? [], true));
 
+check('Standard: Fühler meldet spätestens alle 150 min', IPS_GetProperty($r, 'RoomSensorTimeout') === 150);
 prop($r, 'AllowControl', true);
 $c = commands($r);
+check('Raumfühler eingeschaltet → lockmode gesetzt', in_array(['setting/RoomAC', ['lockmode' => true]], $c, true), json_encode($c));
+check('lockmode: Meldung im Meldungsfenster', count(array_filter(Stub::$log, fn($l) => str_contains($l, '[LOG') && str_contains($l, 'lockmode'))) === 1);
 check('Raumfühler: sendet Raum + Wunsch (Start = Sollwert des Geräts)', in_array(['command/RoomAC/control', ['env' => 20.4, 'target' => 22]], $c, true), json_encode($c));
+IPS_ApplyChanges($r);
+check('lockmode nur einmal', !in_array(['setting/RoomAC', ['lockmode' => true]], commands($r), true));
 receive($r, 'state/RoomAC/status', ['temp' => 24.5, 'home' => 21.0, 'env' => 20.4]);
 check('Raumfühler: Solltemperatur bleibt der Wunsch', val($r, 'status_temp') === 22.0);
 check('Raumfühler: Sollwert am Gerät', val($r, 'status_unit_temp') === 24.5);
@@ -537,6 +542,8 @@ setAttr($r, 'LastStatus', time());
 Stub::FireTimer($r, 'Refresh');
 check('jede Minute gesendet (auch unverändert)', commands($r) === [['command/RoomAC/control', ['env' => 20.8, 'target' => 21.5]]]);
 
+prop($r, 'RoomSensorTimeout', 30);
+sent($r);
 Stub::$objects[$sensor]['updated'] = time() - 31 * 60;
 Stub::FireTimer($r, 'Refresh');
 check('Fühler über 30 min still → einmal Ziel ohne env (eigener Fühler sofort)', commands($r) === [['command/RoomAC/control', ['target' => 21.5]]]);
@@ -589,6 +596,26 @@ unset(Stub::$objects[$deleted]);
 IPS_ApplyChanges($r);
 $form = json_decode(Stub::$instances[$r]->GetConfigurationForm(), true);
 check('gelöschte Fühler-Variable: Hinweis, kein Absturz', findItem($form['elements'], 'RoomSensorInfo')['caption'] === 'Die gewählte Raumfühler-Variable gibt es nicht.');
+
+// lockmode again after switching the sensor off and on; not when the Faikout already reports it
+$l = Stub::CreateInstance($class, ['Hostname' => 'LockAC', 'AllowControl' => true]);
+receive($l, 'setting/LockAC', ['reporting' => 60, 'lockmode' => true]);
+prop($l, 'RoomSensor', $sensor);
+check('lockmode schon an → nicht erneut gesendet', !in_array(['setting/LockAC', ['lockmode' => true]], commands($l), true));
+prop($l, 'RoomSensor', 0);
+receive($l, 'setting/LockAC', ['lockmode' => false]);
+prop($l, 'RoomSensor', $sensor);
+check('Fühler aus und wieder an → lockmode wieder gesetzt', in_array(['setting/LockAC', ['lockmode' => true]], commands($l), true));
+receive($l, 'setting/LockAC', ['lockmode' => true]);
+$form = json_decode(Stub::$instances[$l]->GetConfigurationForm(), true);
+check('Formular zeigt lockmode', findItem($form['actions'], 'DevLockmode')['value'] === true);
+sent($l);
+IPS_RequestAction($l, 'SendSettings', json_encode(['reporting' => 60, 'livestatus' => true, 'haenable' => true, 'lockmode' => false]));
+check('bekanntes lockmode lässt sich abschalten', in_array(['setting/LockAC', ['reporting' => 60, 'livestatus' => true, 'haenable' => true, 'lockmode' => false]], commands($l), true));
+$u = Stub::CreateInstance($class, ['Hostname' => 'NewAC']);
+sent($u);
+IPS_RequestAction($u, 'SendSettings', json_encode(['reporting' => 30, 'livestatus' => true, 'haenable' => true, 'lockmode' => false]));
+check('unbekanntes lockmode wird nicht versehentlich abgeschaltet', in_array(['setting/NewAC', ['reporting' => 30, 'livestatus' => true, 'haenable' => true]], commands($u), true));
 
 // ---------------------------------------------------------------- 17 window contacts (Build 6)
 $w = Stub::CreateInstance($class, ['Hostname' => 'WinAC', 'AllowControl' => true]);
@@ -735,6 +762,85 @@ check('ohne Freigabe: keine Warnung im Log', count(array_filter(Stub::$log, fn($
 IPS_SetProperty($w, 'WindowValueContacts', '[]');
 prop($w, 'WindowContacts', '[]');
 check('keine Kontakte: Fenster-Variable entfernt', vid($w, 'window_open') === 0 && refs($w) === []);
+
+// ---------------------------------------------------------------- 18 setback and target range (Build 7)
+$b = Stub::CreateInstance($class, ['Hostname' => 'SetAC', 'AllowControl' => true]);
+receive($b, 'state/SetAC/status', $plain);
+sent($b);
+check('ohne Absenkung: keine Schalter-Variable', vid($b, 'setback') === 0);
+prop($b, 'SetbackDelta', 2.0);
+check('Absenkung eingerichtet: Schalter da (aus)', val($b, 'setback') === false);
+receive($b, 'state/SetAC/status', ['temp' => 22.0, 'mode' => 'H']);
+sent($b);
+check('Absenkung eingerichtet: Soll bleibt, Sollwert am Gerät da', val($b, 'status_temp') === 22.0 && val($b, 'status_unit_temp') === 22.0);
+RequestAction(vid($b, 'setback'), true);
+check('Absenkung an (Heizen): Gerät auf 20', commands($b) === [['command/SetAC', ['temp' => 20]]], json_encode(commands($b)));
+check('Absenkung an: Meldung', str_contains(attr($b, 'LastControl'), 'Absenkung an – das Klimagerät regelt jetzt auf 20,0 °C'), attr($b, 'LastControl'));
+receive($b, 'state/SetAC/status', ['temp' => 20.0]);
+check('Absenkung an: Solltemperatur bleibt 22', val($b, 'status_temp') === 22.0 && val($b, 'status_unit_temp') === 20.0);
+RequestAction(vid($b, 'status_temp'), 23);
+check('Soll ändern bei Absenkung: Gerät auf Soll − 2', commands($b) === [['command/SetAC', ['temp' => 21]]] && val($b, 'status_temp') === 23.0);
+receive($b, 'state/SetAC/status', ['temp' => 21.0]);
+check('Bestätigung ändert das Soll nicht', val($b, 'status_temp') === 23.0);
+receive($b, 'state/SetAC/status', ['temp' => 19.0]);
+check('Fernbedienung bei Absenkung: neues Soll = Gerät + 2', val($b, 'status_temp') === 21.0);
+RequestAction(vid($b, 'setback'), false);
+check('Absenkung aus: Gerät wieder auf Soll', commands($b) === [['command/SetAC', ['temp' => 21]]] && val($b, 'setback') === false);
+receive($b, 'state/SetAC/status', ['temp' => 21.0]);
+RequestAction(vid($b, 'setback'), true);
+receive($b, 'state/SetAC/status', ['temp' => 19.0]);
+sent($b);
+receive($b, 'state/SetAC/status', ['mode' => 'C']);
+check('Kühlen bei Absenkung: Soll + 2', commands($b) === [['command/SetAC', ['temp' => 23]]]);
+receive($b, 'state/SetAC/status', ['temp' => 23.0]);
+check('Kühlen: Solltemperatur bleibt', val($b, 'status_temp') === 21.0);
+prop($b, 'SetbackDelta', 0.0);
+check('Absenkung abgeschaltet während an: Gerät zurück aufs Soll', in_array(['command/SetAC', ['temp' => 21]], commands($b), true));
+check('Absenkung abgeschaltet: Schalter und Sollwert am Gerät weg', vid($b, 'setback') === 0 && vid($b, 'status_unit_temp') === 0);
+receive($b, 'state/SetAC/status', ['temp' => 24.0]);
+check('ohne Absenkung: Solltemperatur wieder vom Gerät', val($b, 'status_temp') === 24.0);
+$o = Stub::CreateInstance($class, ['Hostname' => 'OffAC', 'SetbackDelta' => 2.0]);
+receive($o, 'state/OffAC/status', $plain);
+try {
+    IPS_RequestAction($o, 'setback', true);
+    check('Absenkung ohne Freigabe abgelehnt', false);
+} catch (Exception $e) {
+    check('Absenkung ohne Freigabe abgelehnt', vid($o, 'setback') === 0);
+}
+
+// room sensor + setback
+$k = Stub::CreateInstance($class, ['Hostname' => 'SBAC', 'AllowControl' => true, 'SetbackDelta' => 1.5]);
+receive($k, 'state/SBAC/status', $plain);
+$ks = Stub_CreateVariable(VARIABLETYPE_FLOAT, 0.0);
+SetValueFloat($ks, 21.2);
+prop($k, 'RoomSensor', $ks);
+sent($k);
+RequestAction(vid($k, 'setback'), true);
+check('Raumfühler + Absenkung: control mit Soll − 1,5', in_array(['command/SBAC/control', ['env' => 21.2, 'target' => 20.5]], commands($k), true));
+check('Raumfühler + Absenkung: Solltemperatur bleibt 22', val($k, 'status_temp') === 22.0);
+Stub::FireTimer($k, 'Refresh');
+check('Raumfühler + Absenkung: jede Minute abgesenkt', in_array(['command/SBAC/control', ['env' => 21.2, 'target' => 20.5]], commands($k), true));
+check('Raumfühler + Absenkung: Formular nennt Absenkung', str_contains(attr($k, 'RoomInfo'), 'Absenkung aktiv: 20,5 °C'), attr($k, 'RoomInfo'));
+
+// target range from the Faikout settings (t.min / t.max)
+$g2 = Stub::CreateInstance($class, ['Hostname' => 'RangeAC', 'AllowControl' => true]);
+receive($g2, 'state/RangeAC/status', $plain);
+receive($g2, 'setting/RangeAC', ['t' => ['min' => 18, 'max' => 28]]);
+sent($g2);
+try {
+    RequestAction(vid($g2, 'status_temp'), 30);
+    check('t.max 28: 30 °C abgelehnt', false);
+} catch (Exception $e) {
+    check('t.max 28: 30 °C abgelehnt', str_contains($e->getMessage(), '28') && sent($g2) === []);
+}
+RequestAction(vid($g2, 'status_temp'), 27.5);
+check('t.max 28: 27,5 °C geht', commands($g2) === [['command/RangeAC', ['temp' => 27.5]]]);
+receive($g2, 'setting/RangeAC', ['tmin' => 17, 'tmax' => 30]);
+RequestAction(vid($g2, 'status_temp'), 30);
+check('flache Schreibweise tmin/tmax', commands($g2) === [['command/RangeAC', ['temp' => 30]]]);
+receive($g2, 'setting/RangeAC', ['tmin' => 40, 'tmax' => 50]);
+RequestAction(vid($g2, 'status_temp'), 32);
+check('unplausible Grenzen → 16–32', commands($g2) === [['command/RangeAC', ['temp' => 32]]]);
 
 // ---------------------------------------------------------------- 14 English console
 Stub::LoadLocale($dir, false);

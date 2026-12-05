@@ -19,7 +19,7 @@ final class FaikoutCatalog
     public const GROUP_BLE       = 'BLE sensor';
     public const GROUP_DEVICE    = 'Device';
     public const GROUP_ERROR     = 'Errors';
-    public const GROUP_MODULE    = 'Room sensor and windows';
+    public const GROUP_MODULE    = 'Room sensor, windows and setback';
 
     /**
      * ident => [group, name, variable type, display kind, position, shown by default]
@@ -88,7 +88,8 @@ final class FaikoutCatalog
         'error_description' => [self::GROUP_ERROR, 'Last error', VARIABLETYPE_STRING, 'text', 90, true],
         'error_failed_set'  => [self::GROUP_ERROR, 'Last rejected change', VARIABLETYPE_STRING, 'text', 91, true],
 
-        'window_open'       => [self::GROUP_MODULE, 'Window open', VARIABLETYPE_BOOLEAN, 'yesno', 70, true]
+        'window_open'       => [self::GROUP_MODULE, 'Window open', VARIABLETYPE_BOOLEAN, 'yesno', 70, true],
+        'setback'           => [self::GROUP_MODULE, 'Setback', VARIABLETYPE_BOOLEAN, 'onoff', 71, true]
     ];
 
     /** Fields of state/<host>/status and of the periodic report <app>/<host> => ident */
@@ -167,13 +168,13 @@ final class FaikoutCatalog
      * silentModeOnStart = module option, switching on also sets the fan to night (quiet).
      */
     public const SETTING_CONTROLS = ['setting_dark' => 'dark'];
-    public const LOCAL_CONTROLS = ['silentModeOnStart'];
+    public const LOCAL_CONTROLS = ['silentModeOnStart', 'setback'];
 
     /** Values that exist without being reported (module options) */
     public const ALWAYS_SEEN = ['silentModeOnStart'];
 
     /** Values that only exist while a module function is set up (removed again when it is switched off) */
-    public const FEATURE_VALUES = ['status_unit_temp', 'window_open'];
+    public const FEATURE_VALUES = ['status_unit_temp', 'window_open', 'setback'];
 
     /** Fields of the BLE object ("ble": {...}) in state/<host>/status => ident */
     public const BLE_FIELDS = [
