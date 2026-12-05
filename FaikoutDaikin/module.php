@@ -73,6 +73,27 @@ class FaikoutDaikin extends IPSModule
     private const WINDOW_GRACE = 30;     // after switching off: "on" in a report within this time is not an override
     private const OPEN_WORDS   = ['open', 'opened', 'tilted', 'offen', 'geöffnet', 'gekippt', 'true', 'on'];
 
+    /** Settings of the Faikout the module keeps (names without dots: "t.max" → "tmax", "ha.enable" → "haenable") */
+    private const SETTING_KEYS = ['reporting', 'livestatus', 'fixstatus', 'haenable', 'autoe', 'lockmode',
+        'heatover', 'heatback', 'coolover', 'coolback', 'tmin', 'tmax', 'theatmax', 'tcoolmin'];
+    /**
+     * Defaults from settings.def of the Faikout. The Faikout reports only values that differ from them,
+     * so a value missing in a complete settings report has its default.
+     */
+    private const SETTING_DEFAULTS = ['lockmode' => false, 'heatover' => 6, 'heatback' => 6, 'coolover' => 6,
+        'coolback' => 6, 'tmin' => 16, 'tmax' => 32, 'theatmax' => 32, 'tcoolmin' => 16];
+    /** Control values in the form: field => [setting key, group, name in the group, minimum, maximum] (whole °C) */
+    private const CONTROL_FIELDS = [
+        'DevHeatOver' => ['heatover', 'heat', 'over', 0, 20],
+        'DevHeatBack' => ['heatback', 'heat', 'back', 0, 20],
+        'DevCoolOver' => ['coolover', 'cool', 'over', 0, 20],
+        'DevCoolBack' => ['coolback', 'cool', 'back', 0, 20],
+        'DevTMin'     => ['tmin', 't', 'min', 10, 35],
+        'DevTMax'     => ['tmax', 't', 'max', 10, 35],
+        'DevTHeatMax' => ['theatmax', 't', 'heatmax', 10, 35],
+        'DevTCoolMin' => ['tcoolmin', 't', 'coolmin', 10, 35]
+    ];
+
     /** Selection read once per call (the property does not change during a call) */
     private ?array $selection = null;
 
@@ -212,6 +233,9 @@ class FaikoutDaikin extends IPSModule
                 return;
             case 'SendSettings':
                 $this->SendDeviceSettings((string) $Value);
+                return;
+            case 'SendControlSettings':
+                $this->SendControlSettings((string) $Value);
                 return;
             case 'manual_restart': // ident of Kris' module
                 $this->RestartDevice();
@@ -425,20 +449,32 @@ class FaikoutDaikin extends IPSModule
         }
     }
 
+    /**
+     * Settings of the Faikout (answer to an empty setting/<host>). The Faikout sends them nested
+     * ({"t":{"max":25},"heat":{"over":1}}) and only values that differ from its defaults. A complete report
+     * (recognisable by the WLAN/MQTT settings every connected Faikout has) therefore also tells us the defaults;
+     * any other settings message only changes the values it contains.
+     */
     private function HandleSettings($payload): void
     {
         if (!is_array($payload) || $payload === []) {
             return;
         }
-        $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
-        $known = is_array($known) ? $known : [];
-        foreach (['reporting', 'livestatus', 'haenable', 'ha', 'fixstatus', 'autoe', 'lockmode'] as $key) {
-            if (array_key_exists($key, $payload) && !is_array($payload[$key])) {
-                $known[$key === 'ha' ? 'haenable' : $key] = $payload[$key];
+        $flat = self::FlattenSettings($payload);
+        $known = $this->KnownSettings();
+        $rangeBefore = $this->TempRange();
+        if (self::IsCompleteSettings($flat)) {
+            $known = array_merge($known, self::SETTING_DEFAULTS, ['read' => time()]);
+        }
+        foreach ($flat as $name => $value) {
+            $key = str_replace('.', '', strtolower($name));
+            if ($key === 'ha') {
+                $key = 'haenable'; // older name of ha.enable
+            }
+            if (in_array($key, self::SETTING_KEYS, true) && !is_array($value)) {
+                $known[$key] = $value;
             }
         }
-        $rangeBefore = $this->TempRange();
-        $known = array_merge($known, self::TempLimitsFrom($payload));
         $this->WriteAttributeString('DeviceSettings', json_encode($known));
         if ($this->TempRange() !== $rangeBefore) {
             foreach (['status_temp', 'status_autot'] as $ident) {
@@ -447,15 +483,47 @@ class FaikoutDaikin extends IPSModule
                 }
             }
         }
-        $this->UpdateFormField('DeviceInfo', 'caption', $this->DeviceInfoText());
+        $this->UpdateSettingFields();
         foreach (FaikoutCatalog::SETTING_CONTROLS as $ident => $field) {
-            if (array_key_exists($field, $payload)) {
-                $this->StoreValue($ident, $payload[$field]);
+            if (array_key_exists($field, $flat)) {
+                $this->StoreValue($ident, $flat[$field]);
             }
         }
         if ($this->PendingList() !== []) {
             $this->VerifyPending();
         }
+    }
+
+    /** {"t":{"max":25}} → ["t.max" => 25]; lists (e.g. "blink":[…]) stay values */
+    private static function FlattenSettings(array $settings, string $prefix = ''): array
+    {
+        $flat = [];
+        foreach ($settings as $name => $value) {
+            $name = $prefix . $name;
+            if (is_array($value) && $value !== [] && array_keys($value) !== range(0, count($value) - 1)) {
+                $flat += self::FlattenSettings($value, $name . '.');
+            } else {
+                $flat[$name] = $value;
+            }
+        }
+        return $flat;
+    }
+
+    /** A complete settings report contains the WLAN and MQTT settings – the module never sends those. */
+    private static function IsCompleteSettings(array $flat): bool
+    {
+        foreach (array_keys($flat) as $name) {
+            if (preg_match('/^(wifi|mqtt)\./i', (string) $name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function KnownSettings(): array
+    {
+        $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
+        return is_array($known) ? $known : [];
     }
 
     private function HandleError(string $what, $payload, string $raw): void
@@ -749,16 +817,97 @@ class FaikoutDaikin extends IPSModule
         $settings = [
             'reporting'  => max(0, min(3600, (int) ($input['reporting'] ?? 60))),
             'livestatus' => (bool) ($input['livestatus'] ?? false),
-            'haenable'   => (bool) ($input['haenable'] ?? true)
+            'ha'         => ['enable' => (bool) ($input['haenable'] ?? true)] // same form as the Faikout reports it
         ];
         // lockmode only when known or ticked – an unknown setting shown as "off" must not switch it off
-        $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
-        if (array_key_exists('lockmode', $input) && (!empty($input['lockmode']) || (is_array($known) && array_key_exists('lockmode', $known)))) {
+        $known = $this->KnownSettings();
+        if (array_key_exists('lockmode', $input) && (!empty($input['lockmode']) || array_key_exists('lockmode', $known))) {
             $settings['lockmode'] = (bool) $input['lockmode'];
         }
         $this->Publish('setting/' . $this->Hostname(), json_encode($settings));
         $this->Publish('setting/' . $this->Hostname(), '');
         $this->ShowControlResult($this->Translate('Settings sent to the Faikout.'));
+    }
+
+    /**
+     * Button "Send control values": heat.over/back, cool.over/back, t.min/max/heatmax/coolmin.
+     * Only after the settings have been read (otherwise the form shows defaults, not the values of the Faikout),
+     * and only values that differ from the known ones – nested, as the Faikout reports them.
+     */
+    private function SendControlSettings(string $json): void
+    {
+        $input = json_decode($json, true);
+        if (!is_array($input) || $this->Hostname() === '' || !$this->HasActiveParent()) {
+            return;
+        }
+        $known = $this->KnownSettings();
+        if (!isset($known['read'])) {
+            $this->ShowControlResult($this->Translate('Read the settings of the Faikout first ("Reload settings").'));
+            return;
+        }
+        $values = [];
+        foreach (self::CONTROL_FIELDS as [$key, , , $min, $max]) {
+            $values[$key] = is_numeric($input[$key] ?? null) ? max($min, min($max, (int) round((float) $input[$key]))) : (int) $known[$key];
+        }
+        if ($values['tmin'] >= $values['tmax']) {
+            $this->ShowControlResult($this->Translate('Not sent: the lowest target must be below the highest target.'));
+            return;
+        }
+        $settings = [];
+        $changed = [];
+        foreach (self::CONTROL_FIELDS as [$key, $group, $name]) {
+            if (!isset($known[$key]) || (int) round((float) $known[$key]) !== $values[$key]) {
+                $settings[$group][$name] = $values[$key];
+                $changed[] = $group . '.' . $name . ' ' . $values[$key];
+            }
+        }
+        if ($settings === []) {
+            $this->ShowControlResult($this->Translate('No value changed – nothing sent.'));
+            return;
+        }
+        $this->Publish('setting/' . $this->Hostname(), json_encode($settings));
+        $this->Publish('setting/' . $this->Hostname(), '');
+        $this->ShowControlResult(sprintf($this->Translate('Control values sent to the Faikout: %s'), implode(', ', $changed)));
+    }
+
+    /** Values and switches of the panel "Settings of the Faikout" after new settings arrived */
+    private function UpdateSettingFields(): void
+    {
+        $this->UpdateFormField('DeviceInfo', 'caption', $this->DeviceInfoText());
+        foreach ($this->SettingFieldValues() as $field => $value) {
+            $this->UpdateFormField($field, 'value', $value);
+        }
+        $read = isset($this->KnownSettings()['read']);
+        foreach (array_keys(self::CONTROL_FIELDS) as $field) {
+            $this->UpdateFormField($field, 'enabled', $read);
+        }
+        $this->UpdateFormField('SendControl', 'enabled', $read);
+        $this->UpdateFormField('ControlInfo', 'caption', $this->ControlInfoText());
+    }
+
+    /** Known values for the fields of the panel "Settings of the Faikout" (fields without a known value are left out) */
+    private function SettingFieldValues(): array
+    {
+        $known = $this->KnownSettings();
+        $values = [];
+        foreach (['DevReporting' => 'reporting', 'DevLivestatus' => 'livestatus', 'DevHA' => 'haenable', 'DevLockmode' => 'lockmode'] as $field => $key) {
+            if (array_key_exists($key, $known)) {
+                $values[$field] = $field === 'DevReporting' ? (int) $known[$key] : (bool) $known[$key];
+            }
+        }
+        foreach (self::CONTROL_FIELDS as $field => [$key]) {
+            $values[$field] = (int) round((float) ($known[$key] ?? self::SETTING_DEFAULTS[$key]));
+        }
+        return $values;
+    }
+
+    private function ControlInfoText(): string
+    {
+        $read = $this->KnownSettings()['read'] ?? 0;
+        if (!$read) {
+            return $this->Translate('Not read from the Faikout yet – press "Reload settings" first.');
+        }
+        return sprintf($this->Translate('Read from the Faikout: %s'), date('d.m.Y H:i', (int) $read));
     }
 
     /**
@@ -1171,8 +1320,7 @@ class FaikoutDaikin extends IPSModule
             return;
         }
         $this->WriteAttributeBoolean('LockModeSet', true);
-        $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
-        if (is_array($known) && ($known['lockmode'] ?? false) === true) {
+        if (($this->KnownSettings()['lockmode'] ?? false) === true) {
             return;
         }
         $this->Publish('setting/' . $this->Hostname(), json_encode(['lockmode' => true]));
@@ -1310,8 +1458,8 @@ class FaikoutDaikin extends IPSModule
     private function TempRange(): array
     {
         [, , $min, $max] = FaikoutCatalog::CONTROLS['status_temp'];
-        $known = json_decode($this->ReadAttributeString('DeviceSettings'), true);
-        if (is_array($known) && isset($known['tmin'], $known['tmax'])) {
+        $known = $this->KnownSettings();
+        if (isset($known['tmin'], $known['tmax'])) {
             $low = (float) $known['tmin'];
             $high = (float) $known['tmax'];
             if ($low >= 10 && $high <= 35 && $low < $high) {
@@ -1319,19 +1467,6 @@ class FaikoutDaikin extends IPSModule
             }
         }
         return [$min, $max];
-    }
-
-    /** t.min / t.max from a settings message, in whichever form it comes. */
-    private static function TempLimitsFrom(array $payload): array
-    {
-        $limits = [];
-        foreach (['min', 'max'] as $side) {
-            $value = $payload['t' . $side] ?? $payload['t.' . $side] ?? (is_array($payload['t'] ?? null) ? ($payload['t'][$side] ?? null) : null);
-            if (is_numeric($value)) {
-                $limits['t' . $side] = (float) $value;
-            }
-        }
-        return $limits;
     }
 
     // ------------------------------------------------------------ window contacts
@@ -1633,11 +1768,27 @@ class FaikoutDaikin extends IPSModule
                 case 'DevLivestatus':
                 case 'DevHA':
                 case 'DevLockmode':
-                    $settings = json_decode($this->ReadAttributeString('DeviceSettings'), true);
-                    $key = ['DevReporting' => 'reporting', 'DevLivestatus' => 'livestatus', 'DevHA' => 'haenable', 'DevLockmode' => 'lockmode'][$item['name']];
-                    if (is_array($settings) && array_key_exists($key, $settings)) {
-                        $item['value'] = $item['name'] === 'DevReporting' ? (int) $settings[$key] : (bool) $settings[$key];
+                    $values = $this->SettingFieldValues();
+                    if (array_key_exists($item['name'], $values)) {
+                        $item['value'] = $values[$item['name']];
                     }
+                    break;
+                case 'DevHeatOver':
+                case 'DevHeatBack':
+                case 'DevCoolOver':
+                case 'DevCoolBack':
+                case 'DevTMin':
+                case 'DevTMax':
+                case 'DevTHeatMax':
+                case 'DevTCoolMin':
+                    $item['value'] = $this->SettingFieldValues()[$item['name']];
+                    $item['enabled'] = isset($this->KnownSettings()['read']);
+                    break;
+                case 'SendControl':
+                    $item['enabled'] = isset($this->KnownSettings()['read']);
+                    break;
+                case 'ControlInfo':
+                    $item['caption'] = $this->ControlInfoText();
                     break;
                 case 'RoomSensorInfo':
                     $item['caption'] = $this->RoomSensorInfoText();
@@ -1677,11 +1828,11 @@ class FaikoutDaikin extends IPSModule
         if ($id !== '') {
             $parts[] = sprintf($this->Translate('Device ID %s'), $id);
         }
-        $settings = json_decode($this->ReadAttributeString('DeviceSettings'), true);
-        if (is_array($settings) && isset($settings['reporting'])) {
+        $settings = $this->KnownSettings();
+        if (isset($settings['reporting'])) {
             $parts[] = sprintf($this->Translate('report every %d s'), (int) $settings['reporting']);
         }
-        if (is_array($settings) && array_key_exists('livestatus', $settings)) {
+        if (array_key_exists('livestatus', $settings)) {
             $parts[] = $settings['livestatus'] ? $this->Translate('live status on') : $this->Translate('live status off');
         }
         return $parts === [] ? '' : implode(' · ', $parts);

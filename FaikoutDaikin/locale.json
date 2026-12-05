@@ -183,7 +183,27 @@
             "All windows closed – back to %s.": "Alle Fenster zu – wieder %s.",
             "Window open – air conditioner turned down to %s.": "Fenster offen – Klimagerät heruntergeregelt auf %s.",
             "Turned down by the window contact – back to the target temperature when all windows are closed.": "Vom Fensterkontakt heruntergeregelt – zurück auf die Solltemperatur, wenn alle Fenster zu sind.",
-            "Window open – turning down after %d s unless it is closed.": "Fenster offen – wird nach %d s heruntergeregelt, wenn es nicht geschlossen wird."
+            "Window open – turning down after %d s unless it is closed.": "Fenster offen – wird nach %d s heruntergeregelt, wenn es nicht geschlossen wird.",
+            "\"over\": how far the unit is set beyond the target while heating up or cooling down. \"back\": how far it is set back once the room has reached the target. Smaller values = gentler, the unit runs longer at low power.": "„over“: um wie viel das Gerät beim Aufheizen bzw. Abkühlen über die Solltemperatur hinaus gestellt wird. „back“: um wie viel es zurückgenommen wird, wenn der Raum die Solltemperatur erreicht hat. Kleinere Werte = sanfter, das Gerät läuft länger mit wenig Leistung.",
+            "Control values sent to the Faikout: %s": "Regelwerte an den Faikout gesendet: %s",
+            "Control values – used by the Faikout when it regulates itself (own room sensor or Faikout automatic), whole °C:": "Regelwerte – nutzt der Faikout, wenn er selbst regelt (eigener Raumfühler oder Faikout-Automatik), ganze °C:",
+            "Cooling: unit at least (°C)": "Kühlen: Gerät mindestens (°C)",
+            "Cooling: back (°C)": "Kühlen: back (°C)",
+            "Cooling: over (°C)": "Kühlen: over (°C)",
+            "Heating: unit at most (°C)": "Heizen: Gerät höchstens (°C)",
+            "Heating: back (°C)": "Heizen: back (°C)",
+            "Heating: over (°C)": "Heizen: over (°C)",
+            "Target at most (°C)": "Solltemperatur max. (°C)",
+            "Target at least (°C)": "Solltemperatur min. (°C)",
+            "Limits (t.min, t.max, t.heatmax, t.coolmin): lowest and highest target temperature (also for the slider in Symcon), and how high the Faikout may set the unit at most when heating or how low at least when cooling.": "Grenzen (t.min, t.max, t.heatmax, t.coolmin): niedrigste und höchste Solltemperatur (gilt auch für den Schieberegler in Symcon) und wie hoch der Faikout das Gerät beim Heizen höchstens bzw. wie tief beim Kühlen mindestens stellen darf.",
+            "No value changed – nothing sent.": "Kein Wert geändert – nichts gesendet.",
+            "Not read from the Faikout yet – press \"Reload settings\" first.": "Noch nicht vom Faikout gelesen – erst „Einstellungen neu laden“ drücken.",
+            "Not sent: the lowest target must be below the highest target.": "Nicht gesendet: Die niedrigste Solltemperatur muss unter der höchsten liegen.",
+            "Read from the Faikout: %s": "Vom Faikout gelesen: %s",
+            "Read the settings of the Faikout first (\"Reload settings\").": "Bitte erst die Einstellungen des Faikout lesen („Einstellungen neu laden“).",
+            "Reload settings": "Einstellungen neu laden",
+            "Send control values": "Regelwerte senden",
+            "Send the changed control values to the Faikout?": "Geänderte Regelwerte an den Faikout senden?"
         }
     }
 }

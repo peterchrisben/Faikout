@@ -342,6 +342,131 @@
                     "onClick": "IPS_RequestAction($id, 'SendSettings', json_encode(['reporting' => $DevReporting, 'livestatus' => $DevLivestatus, 'haenable' => $DevHA, 'lockmode' => $DevLockmode]));"
                 },
                 {
+                    "type": "Label",
+                    "caption": "Control values – used by the Faikout when it regulates itself (own room sensor or Faikout automatic), whole °C:"
+                },
+                {
+                    "type": "Label",
+                    "caption": "\"over\": how far the unit is set beyond the target while heating up or cooling down. \"back\": how far it is set back once the room has reached the target. Smaller values = gentler, the unit runs longer at low power."
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DevHeatOver",
+                            "caption": "Heating: over (°C)",
+                            "minimum": 0,
+                            "maximum": 20,
+                            "width": "220px",
+                            "value": 0,
+                            "enabled": false
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DevHeatBack",
+                            "caption": "Heating: back (°C)",
+                            "minimum": 0,
+                            "maximum": 20,
+                            "width": "220px",
+                            "value": 0,
+                            "enabled": false
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DevCoolOver",
+                            "caption": "Cooling: over (°C)",
+                            "minimum": 0,
+                            "maximum": 20,
+                            "width": "220px",
+                            "value": 0,
+                            "enabled": false
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DevCoolBack",
+                            "caption": "Cooling: back (°C)",
+                            "minimum": 0,
+                            "maximum": 20,
+                            "width": "220px",
+                            "value": 0,
+                            "enabled": false
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Limits (t.min, t.max, t.heatmax, t.coolmin): lowest and highest target temperature (also for the slider in Symcon), and how high the Faikout may set the unit at most when heating or how low at least when cooling."
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DevTMin",
+                            "caption": "Target at least (°C)",
+                            "minimum": 10,
+                            "maximum": 35,
+                            "width": "220px",
+                            "value": 0,
+                            "enabled": false
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DevTMax",
+                            "caption": "Target at most (°C)",
+                            "minimum": 10,
+                            "maximum": 35,
+                            "width": "220px",
+                            "value": 0,
+                            "enabled": false
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DevTHeatMax",
+                            "caption": "Heating: unit at most (°C)",
+                            "minimum": 10,
+                            "maximum": 35,
+                            "width": "220px",
+                            "value": 0,
+                            "enabled": false
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DevTCoolMin",
+                            "caption": "Cooling: unit at least (°C)",
+                            "minimum": 10,
+                            "maximum": 35,
+                            "width": "220px",
+                            "value": 0,
+                            "enabled": false
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "name": "ControlInfo",
+                    "caption": ""
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "Button",
+                            "caption": "Reload settings",
+                            "onClick": "FAIKIN_ReloadSettings($id);"
+                        },
+                        {
+                            "type": "Button",
+                            "name": "SendControl",
+                            "caption": "Send control values",
+                            "enabled": false,
+                            "confirm": "Send the changed control values to the Faikout?",
+                            "onClick": "IPS_RequestAction($id, 'SendControlSettings', json_encode(['heatover' => $DevHeatOver, 'heatback' => $DevHeatBack, 'coolover' => $DevCoolOver, 'coolback' => $DevCoolBack, 'tmin' => $DevTMin, 'tmax' => $DevTMax, 'theatmax' => $DevTHeatMax, 'tcoolmin' => $DevTCoolMin]));"
+                        }
+                    ]
+                },
+                {
                     "type": "Button",
                     "caption": "Restart the Faikout",
                     "confirm": "Restart the Faikout now? The air conditioner keeps running.",

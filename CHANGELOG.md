@@ -2,6 +2,19 @@
 
 ## Version 2.1
 
+### Build 9 (05.12.2026)
+
+#### Neu
+- **Regelwerte und Grenzen im Formular** unter „Einstellungen des Faikout“: Heizen/Kühlen „over“ und „back“ (`heat.over`, `heat.back`, `cool.over`, `cool.back`), Solltemperatur min./max. (`t.min`, `t.max`), Heizen: Gerät höchstens (`t.heatmax`), Kühlen: Gerät mindestens (`t.coolmin`) (Wunsch Detlev). Bedienbar erst, wenn die Einstellungen gelesen sind; „Regelwerte senden“ schickt nur geänderte Werte, in derselben Form, wie der Faikout sie meldet.
+- Knopf „Einstellungen neu laden“.
+
+#### Behoben
+- **Grenzen t.min/t.max griffen nicht:** Der Faikout meldet nur Werte, die vom Standard abweichen, und verschachtelt (`{"t":{"max":25}}`). Fehlte `t.min` (Standard 16), ignorierte das Modul auch `t.max`. Jetzt gelten fehlende Werte eines vollständigen Berichts als Standard (auch lockmode).
+- Meldungen für Home Assistant werden als `{"ha":{"enable":…}}` gesendet – so, wie der Faikout die Einstellung selbst meldet.
+
+#### Dokumentation
+- README: Tabelle der Regelwerte, Feinabstimmung mit „back“, Fehlersuche Einstellungen (Antwort unter der Geräte-ID).
+
 ### Build 8 (05.12.2026)
 
 #### Neu

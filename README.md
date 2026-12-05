@@ -2,7 +2,7 @@
 
 Symcon-Modul für Daikin-Klimageräte mit einem **Faikout**-Modul (früher **Faikin**). Der Faikout ist eine kleine ESP32-Platine, die an die Service-Schnittstelle des Innengeräts (S21 bzw. X50) gesteckt wird und das Klimagerät lokal über MQTT bereitstellt – ohne Daikin-Cloud.
 
-**Aktuelle Version:** 2.1 (Build 8)
+**Aktuelle Version:** 2.1 (Build 9)
 
 Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzki.faikin4daikin) von Kris, der die Weiterentwicklung seiner Module 2025 beendet und zur Übernahme freigegeben hat ([Forum](https://community.symcon.de/t/supportende-meiner-module/141740)). Danke, Kris, für die Vorarbeit! Der Code ist neu geschrieben. Modul-ID, Befehle (`FAIKIN_…`) und Variablen sind dieselben – es ist ein Update von „Faikin 4 Daikin“, bestehende Instanzen, Variablen und Archive bleiben erhalten.
 
@@ -30,7 +30,7 @@ Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzk
 - Erkennt den Faikout am Hostnamen und an seiner Geräte-ID.
 - Fragt den Status jede Minute an, falls der Faikout ihn nicht von selbst schickt.
 - Meldet, wenn 5 Minuten lang nichts mehr kommt.
-- Einstellungen des Faikout (Meldeintervall, Live-Status, Home Assistant, LED) und Neustart aus dem Formular.
+- Einstellungen des Faikout (Meldeintervall, Live-Status, Home Assistant, LED, Regelwerte und Grenzen der Solltemperatur) und Neustart aus dem Formular.
 - **Eigener Raumtemperatur-Fühler:** eine beliebige Temperatur-Variable aus Symcon (KNX, Homematic …) statt des Fühlers im Innengerät – der Faikout regelt dann mit diesem Wert.
 - **Fensterkontakte:** Fenster offen → nach einer Wartezeit aus, alle Fenster zu → wieder an.
 - **Absenkung:** ein Schalter senkt die Solltemperatur um einen einstellbaren Wert (beim Kühlen hebt er sie an) – z. B. nachts per Wochenplan.
@@ -67,6 +67,17 @@ Pro Klimagerät eine Instanz.
 ### Einstellungen des Faikout
 
 Unter „Einstellungen des Faikout“ im Formular (unten) lassen sich Meldeintervall, **Live-Status** und Meldungen für Home Assistant direkt im Faikout ändern; dazu der Knopf „Faikout neu starten“ (das Klimagerät läuft weiter). Tipp: Mit Live-Status kommen Änderungen sofort, ohne fragt das Modul jede Minute nach. Unter „Status jetzt anfordern“ zeigt das Formular, wie der Faikout eingestellt ist.
+
+**Regelwerte und Grenzen** (ganze °C) – dieselben Werte wie in der Weboberfläche des Faikout:
+
+| Feld | Einstellung im Faikout | Bedeutung |
+|---|---|---|
+| Heizen: over / Kühlen: over | `heat.over` / `cool.over` (Standard 6) | Um so viel stellt der Faikout das Gerät beim Aufheizen/Abkühlen über das Soll hinaus, damit es sicher läuft. |
+| Heizen: back / Kühlen: back | `heat.back` / `cool.back` (Standard 6) | Um so viel nimmt er zurück, wenn der Raum das Soll erreicht hat. Größer = das Gerät fährt deutlicher herunter. |
+| Solltemperatur min./max. | `t.min` / `t.max` (16/32) | Bereich der Solltemperatur – gilt auch für den Schieberegler in Symcon. |
+| Heizen: Gerät höchstens / Kühlen: Gerät mindestens | `t.heatmax` / `t.coolmin` (32/16) | So hoch bzw. tief stellt der Faikout das Gerät beim Regeln höchstens. |
+
+Die Felder sind erst bedienbar, wenn das Modul die Einstellungen gelesen hat: „Einstellungen neu laden“ drücken, darunter steht dann „Vom Faikout gelesen: …“. „Regelwerte senden“ schickt nur Werte, die sich geändert haben. Die Regelwerte nutzt der Faikout nur, wenn er selbst regelt – mit eigenem Raumfühler (Abschnitt 5) oder mit der Faikout-Automatik.
 
 ## 4. Werte
 
@@ -129,11 +140,11 @@ Der Fühler im Innengerät sitzt meist oben unter der Decke und misst oft ein pa
 **Feinabstimmung:**
 
 - **Der Fühler muss die Raumtemperatur treffen.** Der Faikout regelt mit genau dem Wert, den der Fühler liefert. Ein Fühler an einer kalten Außenwand misst weniger als die Luft im Raum – dann heizt das Gerät, bis der Fühler das Soll meldet. Lieber einen Fühler an einer Innenwand oder frei im Raum nehmen.
-- **Das Gerät läuft kräftig an:** Liegt der Raum unter dem Soll, stellt der Faikout den Sollwert am Gerät absichtlich höher (Soll + Unterschied Gerätefühler ↔ eigener Fühler + `heat.over`, Standard 6 °C), damit sicher geheizt wird; ist das Soll erreicht, nimmt er ihn um `heat.back` zurück. Beim Kühlen entsprechend `cool.over`/`cool.back`. Ist das zu kräftig, `heat.over` in den Faikout-Einstellungen kleiner stellen, z. B. 2.
-- **„Letzte abgelehnte Änderung“ zeigt z. B. `temp=32.0`:** Der Faikout wollte einen Sollwert schicken, den das Gerät nicht annimmt (viele Geräte heizen höchstens bis 30 °C). In den Faikout-Einstellungen `t.heatmax` auf den Höchstwert der Fernbedienung beim Heizen stellen (beim Kühlen `t.coolmin`).
+- **Das Gerät läuft kräftig an:** Liegt der Raum unter dem Soll, stellt der Faikout den Sollwert am Gerät absichtlich höher (Soll + Unterschied Gerätefühler ↔ eigener Fühler + `heat.over`, Standard 6 °C), damit sicher geheizt wird; ist das Soll erreicht, nimmt er ihn um `heat.back` zurück. Beim Kühlen entsprechend `cool.over`/`cool.back`. Ist das zu kräftig, „Heizen: over“ unter „Einstellungen des Faikout“ kleiner stellen, z. B. 2. Fährt das Gerät nach Erreichen des Solls zu zögerlich herunter, „Heizen: back“ größer stellen, z. B. 3. Wie schnell das Gerät dann tatsächlich die Leistung zurücknimmt, entscheidet es selbst – ein Inverter fährt schrittweise herunter.
+- **„Letzte abgelehnte Änderung“ zeigt z. B. `temp=32.0`:** Der Faikout wollte einen Sollwert schicken, den das Gerät nicht annimmt (viele Geräte heizen höchstens bis 30 °C). „Heizen: Gerät höchstens“ (`t.heatmax`) auf den Höchstwert der Fernbedienung beim Heizen stellen (beim Kühlen „Kühlen: Gerät mindestens“, `t.coolmin`).
 - **Fernbedienung:** Solange der Raumfühler aktiv ist, stellt der Faikout den Sollwert am Gerät laufend selbst – eine Temperatur von der Fernbedienung wird nach kurzer Zeit überschrieben. Temperatur also über „Solltemperatur“ in Symcon einstellen. Ausschalten per Fernbedienung geht normal; bei ausgeschaltetem Gerät regelt der Faikout nicht.
 - **Nachtabsenkung:** mit dem Schalter „Absenkung“ (siehe [Abschnitt 7](#7-absenkung)), z. B. per Wochenplan geschaltet.
-- **Grenzen der Solltemperatur:** Meldet der Faikout `t.min`/`t.max`, lässt sich die Solltemperatur nur in diesem Bereich einstellen (sonst 16–32 °C). Den hochgesetzten Wert beim Regeln begrenzt der Faikout beim Heizen aber mit `t.heatmax` – nicht mit `t.max`.
+- **Grenzen der Solltemperatur:** Die Solltemperatur lässt sich nur im Bereich `t.min`–`t.max` des Faikout einstellen (Standard 16–32 °C). Den hochgesetzten Wert beim Regeln begrenzt der Faikout beim Heizen aber mit `t.heatmax` – nicht mit `t.max`.
 
 ## 6. Fensterkontakte
 
@@ -189,12 +200,12 @@ FAIKIN_SelectAllValues(int $InstanzID, bool $Show);       // im offenen Formular
 
 ## 10. Fehlersuche
 
-- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 8)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
+- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 9)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
 - **„Noch keine Nachricht“:** MQTT-Einstellungen im Faikout prüfen (Server = IP von Symcon, Benutzer/Passwort der MQTT-Server-Instanz). In der Weboberfläche des Faikout muss MQTT verbunden sein.
 - **Debug:** Im Debug-Fenster der Instanz steht jede Nachricht mit Topic und Inhalt. Bei Problemen bitte einen Ausschnitt davon schicken.
 - **Präsenzsensor („Intelligent Eye“) schaltet die LED des Innengeräts aus:** Das liegt an der Daikin-Schnittstelle, nicht am Modul. Präsenzsensor und LED stehen im Befehl an das Gerät an derselben Stelle; Geräte ohne Präsenzsensor lesen sie als LED-Helligkeit. Hat das Gerät keinen Präsenzsensor: in der Weboberfläche des Faikout den Sensor abschalten (Einstellung `nosensor`) und im Modul den Wert „Präsenzsensor“ abwählen.
 - **Eigener Raumfühler:** Unter „Eigener Raumtemperatur-Fühler“ steht im Formular, wann zuletzt gesendet wurde oder warum nicht. Welcher Wert ist was: „Temperatur am Gerät“ (bei älteren Instanzen „Raumtemperatur“) = Fühler im Innengerät, „Referenztemperatur“ = dein Raumfühler, wie ihn der Faikout verwendet, „Sollwert am Gerät“ = was der Faikout dem Gerät gerade vorgibt.
-- **Einstellungen des Faikout kommen nicht an** (Formular zeigt Standardwerte, Grenzen t.min/t.max greifen nicht): „Einstellungen neu laden“ drücken und im Debug nach Zeilen mit „setting“ schauen (`setting/<host>` oder `info/<host>/setting`) – beide werden ausgewertet.
+- **Einstellungen des Faikout kommen nicht an** (Regelwerte gesperrt, Grenzen t.min/t.max greifen nicht): „Einstellungen neu laden“ drücken und im Debug nach Zeilen mit „setting“ schauen. Der Faikout antwortet meist unter seiner Geräte-ID (`setting/<Geräte-ID>`) und schickt nur Werte, die vom Standard abweichen – fehlende Werte stehen auf Standard. Ausgewertet werden auch `setting/<host>` und `info/<host>/setting`.
 
 ## 11. Lizenz und Markenhinweis
 

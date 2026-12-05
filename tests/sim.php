@@ -451,7 +451,7 @@ check('Kris-Ident manual_restart', sent($k) === ['command/KrisAC/restart']);
 Stub::Call($k, 'ReloadSettings');
 check('Einstellungen anfordern', sent($k) === ['setting/KrisAC']);
 IPS_RequestAction($k, 'SendSettings', json_encode(['reporting' => 30, 'livestatus' => true, 'haenable' => false]));
-check('Einstellungen senden', commands($k) === [['setting/KrisAC', ['reporting' => 30, 'livestatus' => true, 'haenable' => false]], ['setting/KrisAC', null]]);
+check('Einstellungen senden (ha.enable verschachtelt wie vom Faikout)', commands($k) === [['setting/KrisAC', ['reporting' => 30, 'livestatus' => true, 'ha' => ['enable' => false]]], ['setting/KrisAC', null]], json_encode(commands($k)));
 $form = json_decode(Stub::$instances[$k]->GetConfigurationForm(), true);
 check('Formular zeigt Geräte-Einstellungen', findItem($form['actions'], 'DevReporting')['value'] === 60 && findItem($form['actions'], 'DevHA')['value'] === true);
 
@@ -611,11 +611,11 @@ $form = json_decode(Stub::$instances[$l]->GetConfigurationForm(), true);
 check('Formular zeigt lockmode', findItem($form['actions'], 'DevLockmode')['value'] === true);
 sent($l);
 IPS_RequestAction($l, 'SendSettings', json_encode(['reporting' => 60, 'livestatus' => true, 'haenable' => true, 'lockmode' => false]));
-check('bekanntes lockmode lässt sich abschalten', in_array(['setting/LockAC', ['reporting' => 60, 'livestatus' => true, 'haenable' => true, 'lockmode' => false]], commands($l), true));
+check('bekanntes lockmode lässt sich abschalten', in_array(['setting/LockAC', ['reporting' => 60, 'livestatus' => true, 'ha' => ['enable' => true], 'lockmode' => false]], commands($l), true));
 $u = Stub::CreateInstance($class, ['Hostname' => 'NewAC']);
 sent($u);
 IPS_RequestAction($u, 'SendSettings', json_encode(['reporting' => 30, 'livestatus' => true, 'haenable' => true, 'lockmode' => false]));
-check('unbekanntes lockmode wird nicht versehentlich abgeschaltet', in_array(['setting/NewAC', ['reporting' => 30, 'livestatus' => true, 'haenable' => true]], commands($u), true));
+check('unbekanntes lockmode wird nicht versehentlich abgeschaltet', in_array(['setting/NewAC', ['reporting' => 30, 'livestatus' => true, 'ha' => ['enable' => true]]], commands($u), true));
 
 // ---------------------------------------------------------------- 17 window contacts (Build 6)
 $w = Stub::CreateInstance($class, ['Hostname' => 'WinAC', 'AllowControl' => true]);
@@ -889,6 +889,60 @@ check('Raumfühler + herunterregeln: control mit Minimum', in_array(['command/Lo
 SetValueBoolean($wrc, false);
 check('Raumfühler: Fenster zu → wieder Soll', in_array(['command/LowRS/control', ['env' => 21, 'target' => 22]], commands($wr), true));
 check('neue Instanz: Gerätefühler heißt „Temperatur am Gerät“', IPS_GetName(vid($wl, 'status_home')) === 'Temperatur am Gerät');
+
+// ---------------------------------------------------------------- 20 complete settings report, control values in the form (Build 9)
+// Report as from Detlev's Faikout (05.12.2026): under the device ID, nested, only values that differ from the defaults
+$dump = ['livestatus' => true, 'lockmode' => true, 'uart' => 1, 'hostname' => 'Faikout_Buero',
+    'no' => ['cnwired' => true, 'as' => true], 'ha' => ['enable' => true], 'auto' => ['e' => false, 'r' => '0.0'],
+    'heat' => ['over' => 1, 'back' => 1], 't' => ['max' => 25, 'heatmax' => 30],
+    'mqtt' => ['host' => ['192.168.20.145:1024']], 'wifi' => ['ssid' => 'Heim'], 'blink' => [47, 47, 47]];
+$sd = Stub::CreateInstance($class, ['Hostname' => 'Faikout_Buero', 'AllowControl' => true]);
+receive($sd, 'state/Faikout_Buero', ['up' => true, 'id' => 'B43A45AEBCF4']);
+receive($sd, 'state/Faikout_Buero/status', $plain);
+$form = json_decode(Stub::$instances[$sd]->GetConfigurationForm(), true);
+check('vor dem Lesen: Regelwerte gesperrt', findItem($form['actions'], 'DevHeatOver')['enabled'] === false && findItem($form['actions'], 'SendControl')['enabled'] === false);
+check('vor dem Lesen: Hinweis', str_contains(findItem($form['actions'], 'ControlInfo')['caption'], 'Einstellungen neu laden'));
+sent($sd);
+IPS_RequestAction($sd, 'SendControlSettings', json_encode(['heatover' => 2]));
+check('vor dem Lesen: nichts gesendet', sent($sd) === [] && str_contains(attr($sd, 'LastControl'), 'erst die Einstellungen'));
+receive($sd, 'setting/B43A45AEBCF4', $dump);
+$known = json_decode(attr($sd, 'DeviceSettings'), true);
+check('Bericht unter Geräte-ID gelesen: verschachtelte Werte', $known['heatover'] === 1 && $known['heatback'] === 1 && $known['tmax'] === 25 && $known['theatmax'] === 30 && $known['haenable'] === true, json_encode($known));
+check('fehlende Werte = Standard (t.min 16, cool 6)', $known['tmin'] === 16 && $known['coolover'] === 6 && $known['tcoolmin'] === 16);
+try {
+    RequestAction(vid($sd, 'status_temp'), 26);
+    check('t.max 25 greift ohne t.min im Bericht', false);
+} catch (Exception $e) {
+    check('t.max 25 greift ohne t.min im Bericht', str_contains($e->getMessage(), '25'));
+}
+$fields = Stub::$instances[$sd]->__formFields();
+check('Formular aktualisiert: Werte und freigegeben', ($fields['DevHeatOver']['value'] ?? null) === 1 && ($fields['DevTMax']['value'] ?? null) === 25 && ($fields['DevHeatOver']['enabled'] ?? null) === true && ($fields['SendControl']['enabled'] ?? null) === true);
+$form = json_decode(Stub::$instances[$sd]->GetConfigurationForm(), true);
+check('Formular: Regelwerte', findItem($form['actions'], 'DevHeatBack')['value'] === 1 && findItem($form['actions'], 'DevTMin')['value'] === 16 && findItem($form['actions'], 'DevTHeatMax')['value'] === 30 && findItem($form['actions'], 'DevCoolBack')['value'] === 6);
+check('Formular: gelesen am', str_contains(findItem($form['actions'], 'ControlInfo')['caption'], 'Vom Faikout gelesen'));
+check('Formular: lockmode', findItem($form['actions'], 'DevLockmode')['value'] === true);
+sent($sd);
+$all = ['heatover' => 1, 'heatback' => 3, 'coolover' => 6, 'coolback' => 6, 'tmin' => 16, 'tmax' => 25, 'theatmax' => 30, 'tcoolmin' => 16];
+IPS_RequestAction($sd, 'SendControlSettings', json_encode($all));
+check('nur geänderter Wert, verschachtelt', commands($sd) === [['setting/Faikout_Buero', ['heat' => ['back' => 3]]], ['setting/Faikout_Buero', null]], json_encode(commands($sd)));
+check('Meldung nennt heat.back 3', str_contains(attr($sd, 'LastControl'), 'heat.back 3'), attr($sd, 'LastControl'));
+receive($sd, 'setting/Faikout_Buero', ['heat' => ['back' => 3]]); // a single value, not a complete report
+$known = json_decode(attr($sd, 'DeviceSettings'), true);
+check('einzelner Wert ändert nur diesen', $known['heatback'] === 3 && $known['tmax'] === 25 && $known['heatover'] === 1);
+IPS_RequestAction($sd, 'SendControlSettings', json_encode($all));
+check('nichts geändert: nichts gesendet', sent($sd) === [] && str_contains(attr($sd, 'LastControl'), 'Kein Wert geändert'));
+IPS_RequestAction($sd, 'SendControlSettings', json_encode(['tmin' => 26, 'tmax' => 25] + $all));
+check('t.min über t.max: nicht gesendet', sent($sd) === [] && str_contains(attr($sd, 'LastControl'), 'Nicht gesendet'));
+IPS_RequestAction($sd, 'SendControlSettings', json_encode(['tmin' => 18, 'tmax' => 26, 'coolover' => 99] + $all));
+check('mehrere Werte, außerhalb begrenzt', commands($sd) === [['setting/Faikout_Buero', ['cool' => ['over' => 20], 't' => ['min' => 18, 'max' => 26]]], ['setting/Faikout_Buero', null]], json_encode(commands($sd)));
+unset($dump['t'], $dump['lockmode']);
+receive($sd, 'setting/B43A45AEBCF4', $dump);
+$known = json_decode(attr($sd, 'DeviceSettings'), true);
+check('vollständiger Bericht ohne t/lockmode: wieder Standard', $known['tmax'] === 32 && $known['theatmax'] === 32 && $known['lockmode'] === false);
+RequestAction(vid($sd, 'status_temp'), 30);
+check('danach 30 °C erlaubt', in_array(['command/Faikout_Buero', ['temp' => 30]], commands($sd), true));
+$form = json_decode(Stub::$instances[$sd]->GetConfigurationForm(), true);
+check('Knopf „Einstellungen neu laden“ im Formular', str_contains(json_encode($form['actions']), 'FAIKIN_ReloadSettings'));
 
 // ---------------------------------------------------------------- 14 English console
 Stub::LoadLocale($dir, false);

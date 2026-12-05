@@ -33,3 +33,6 @@
 | Grenzen t.min/t.max | Debug `setting/<host>` ansehen: kommen t.min/t.max an? Solltemperatur lässt sich nicht darüber hinaus stellen | Build 7 | offen |
 | Fenster: nur herunterregeln | „Bei offenem Fenster“ = „Nur herunterregeln“, Fenster auf → Sollwert am Gerät aufs Minimum, Gerät bleibt an; zu → zurück | Build 8 | offen |
 | Einstellungen empfangen | „Einstellungen neu laden“ → Debug zeigt setting/… oder info/…/setting, Formular zeigt echte Werte (Detlev) | Build 8 | offen |
+| Regelwerte lesen | „Einstellungen neu laden“ → „Vom Faikout gelesen“, Felder zeigen die Werte der Weboberfläche (Detlev: heat.over 1, heat.back 1, t.max 25, t.heatmax 30), Solltemperatur nicht über t.max | Build 9 | offen |
+| Regelwerte senden | „Heizen: back“ ändern, senden → Weboberfläche zeigt den neuen Wert, Meldung nennt nur den geänderten Wert | Build 9 | offen |
+| Home Assistant | Haken „Meldungen für Home Assistant“ senden → Weboberfläche zeigt ha.enable | Build 9 | offen |
