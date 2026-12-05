@@ -2,6 +2,17 @@
 
 ## Version 2.1
 
+### Build 8 (05.12.2026)
+
+#### Neu
+- **Fensterkontakte: „Bei offenem Fenster“ → „Ausschalten“ (wie bisher, Standard) oder „Nur herunterregeln“** (Wunsch Detlev): Das Gerät bleibt an, die Solltemperatur geht beim Heizen auf das Minimum, beim Kühlen auf das Maximum (t.min/t.max), bis alle Fenster zu sind. Die Solltemperatur bleibt stehen.
+
+#### Behoben
+- Einstellungen des Faikout wurden bei manchen Geräten nie empfangen (Detlev: keine „setting“-Zeile im Debug) – das Modul wertet jetzt auch `info/<host>/setting` aus. Damit greifen t.min/t.max und der lockmode-Schalter zeigt den echten Stand.
+
+#### Geändert
+- Der Fühler im Innengerät heißt bei neuen Instanzen „Temperatur am Gerät“ statt „Raumtemperatur“ (bestehende Variablen behalten ihren Namen).
+
 ### Build 7 (05.12.2026)
 
 #### Geändert

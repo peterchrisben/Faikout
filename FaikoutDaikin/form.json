@@ -159,6 +159,26 @@
                     "width": "260px"
                 },
                 {
+                    "type": "Select",
+                    "name": "WindowAction",
+                    "caption": "When a window is open",
+                    "width": "260px",
+                    "options": [
+                        {
+                            "caption": "Switch off",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Only turn down",
+                            "value": 1
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "\"Only turn down\": the air conditioner stays on (flaps stay open), but its target temperature goes to the minimum when heating (maximum when cooling) until all windows are closed – then the target temperature applies again."
+                },
+                {
                     "type": "Label",
                     "name": "WindowInfo",
                     "caption": ""

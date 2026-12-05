@@ -47,7 +47,8 @@ final class FaikoutCatalog
         'status_antifreeze' => [self::GROUP_OPERATION, 'Antifreeze active', VARIABLETYPE_BOOLEAN, 'yesno', 28, true],
         'silentModeOnStart' => [self::GROUP_OPERATION, 'Night mode when switching on', VARIABLETYPE_BOOLEAN, 'onoff', 29, true],
 
-        'status_home'       => [self::GROUP_MEASURE, 'Room temperature', VARIABLETYPE_FLOAT, 'temp', 30, true],
+        // the sensor in the indoor unit – not the room (an own room sensor shows up as "Reference temperature")
+        'status_home'       => [self::GROUP_MEASURE, 'Temperature at the unit', VARIABLETYPE_FLOAT, 'temp', 30, true],
         'status_outside'    => [self::GROUP_MEASURE, 'Outside temperature', VARIABLETYPE_FLOAT, 'temp', 31, true],
         'status_inlet'      => [self::GROUP_MEASURE, 'Inlet temperature', VARIABLETYPE_FLOAT, 'temp', 32, true],
         'status_liquid'     => [self::GROUP_MEASURE, 'Liquid coolant temperature', VARIABLETYPE_FLOAT, 'temp', 33, true],

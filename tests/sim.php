@@ -842,6 +842,54 @@ receive($g2, 'setting/RangeAC', ['tmin' => 40, 'tmax' => 50]);
 RequestAction(vid($g2, 'status_temp'), 32);
 check('unplausible Grenzen → 16–32', commands($g2) === [['command/RangeAC', ['temp' => 32]]]);
 
+// ---------------------------------------------------------------- 19 window "only turn down", settings via info/<host>/setting (Build 8)
+$wl = Stub::CreateInstance($class, ['Hostname' => 'LowAC', 'AllowControl' => true]);
+receive($wl, 'state/LowAC/status', $plain);
+$wc = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'Fenster');
+IPS_SetProperty($wl, 'WindowDelay', 0);
+IPS_SetProperty($wl, 'WindowAction', 1);
+prop($wl, 'WindowContacts', json_encode([['VariableID' => $wc, 'Inverted' => false]]));
+receive($wl, 'state/LowAC/status', ['temp' => 22.0, 'mode' => 'H']);
+sent($wl);
+SetValueBoolean($wc, true);
+check('Fenster auf, herunterregeln: Gerät aufs Minimum, nicht aus', commands($wl) === [['command/LowAC', ['temp' => 16]]], json_encode(commands($wl)));
+check('herunterregeln: Meldung', str_contains(attr($wl, 'LastControl'), 'heruntergeregelt auf 16,0 °C'), attr($wl, 'LastControl'));
+receive($wl, 'state/LowAC/status', ['temp' => 16.0]);
+check('herunterregeln: Solltemperatur bleibt 22', val($wl, 'status_temp') === 22.0 && val($wl, 'status_unit_temp') === 16.0);
+SetValueBoolean($wc, false);
+check('Fenster zu: zurück auf Soll', commands($wl) === [['command/LowAC', ['temp' => 22]]]);
+receive($wl, 'state/LowAC/status', ['temp' => 22.0, 'mode' => 'C']);
+sent($wl);
+SetValueBoolean($wc, true);
+check('Kühlen: aufs Maximum', commands($wl) === [['command/LowAC', ['temp' => 32]]]);
+SetValueBoolean($wc, false);
+sent($wl);
+receive($wl, 'state/LowAC/status', ['temp' => 22.0, 'mode' => 'H']);
+receive($wl, 'info/LowAC/setting', ['tmin' => 18, 'tmax' => 30, 'lockmode' => true]);
+sent($wl);
+SetValueBoolean($wc, true);
+check('Einstellungen über info/<host>/setting: Minimum 18', commands($wl) === [['command/LowAC', ['temp' => 18]]]);
+$form = json_decode(Stub::$instances[$wl]->GetConfigurationForm(), true);
+check('info/<host>/setting: lockmode im Formular', findItem($form['actions'], 'DevLockmode')['value'] === true);
+prop($wl, 'WindowAction', 0);
+check('Auswahl auf Ausschalten während heruntergeregelt: Gerät zurück aufs Soll', in_array(['command/LowAC', ['temp' => 22]], commands($wl), true) && attr($wl, 'WindowLowered') === false);
+SetValueBoolean($wc, false);
+sent($wl);
+// room sensor + turn down
+$wr = Stub::CreateInstance($class, ['Hostname' => 'LowRS', 'AllowControl' => true, 'WindowDelay' => 0, 'WindowAction' => 1]);
+receive($wr, 'state/LowRS/status', $plain);
+$wrs = Stub_CreateVariable(VARIABLETYPE_FLOAT, 0.0);
+SetValueFloat($wrs, 21.0);
+$wrc = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false);
+IPS_SetProperty($wr, 'RoomSensor', $wrs);
+prop($wr, 'WindowContacts', json_encode([['VariableID' => $wrc, 'Inverted' => false]]));
+sent($wr);
+SetValueBoolean($wrc, true);
+check('Raumfühler + herunterregeln: control mit Minimum', in_array(['command/LowRS/control', ['env' => 21, 'target' => 16]], commands($wr), true));
+SetValueBoolean($wrc, false);
+check('Raumfühler: Fenster zu → wieder Soll', in_array(['command/LowRS/control', ['env' => 21, 'target' => 22]], commands($wr), true));
+check('neue Instanz: Gerätefühler heißt „Temperatur am Gerät“', IPS_GetName(vid($wl, 'status_home')) === 'Temperatur am Gerät');
+
 // ---------------------------------------------------------------- 14 English console
 Stub::LoadLocale($dir, false);
 $en = Stub::CreateInstance($class, ['Hostname' => 'GuestAC']);

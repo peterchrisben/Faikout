@@ -31,3 +31,5 @@
 | Multisplit mit Raumfühler | Alle Innengeräte heizen, keins schaltet ab (Detlev, Martin) | Build 7 | offen |
 | Absenkung | Absenken um 2 eintragen, Schalter an → Sollwert am Gerät −2 (Kühlen +2), Solltemperatur bleibt; aus → zurück | Build 7 | offen |
 | Grenzen t.min/t.max | Debug `setting/<host>` ansehen: kommen t.min/t.max an? Solltemperatur lässt sich nicht darüber hinaus stellen | Build 7 | offen |
+| Fenster: nur herunterregeln | „Bei offenem Fenster“ = „Nur herunterregeln“, Fenster auf → Sollwert am Gerät aufs Minimum, Gerät bleibt an; zu → zurück | Build 8 | offen |
+| Einstellungen empfangen | „Einstellungen neu laden“ → Debug zeigt setting/… oder info/…/setting, Formular zeigt echte Werte (Detlev) | Build 8 | offen |

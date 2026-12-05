@@ -2,7 +2,7 @@
 
 Symcon-Modul für Daikin-Klimageräte mit einem **Faikout**-Modul (früher **Faikin**). Der Faikout ist eine kleine ESP32-Platine, die an die Service-Schnittstelle des Innengeräts (S21 bzw. X50) gesteckt wird und das Klimagerät lokal über MQTT bereitstellt – ohne Daikin-Cloud.
 
-**Aktuelle Version:** 2.1 (Build 7)
+**Aktuelle Version:** 2.1 (Build 8)
 
 Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzki.faikin4daikin) von Kris, der die Weiterentwicklung seiner Module 2025 beendet und zur Übernahme freigegeben hat ([Forum](https://community.symcon.de/t/supportende-meiner-module/141740)). Danke, Kris, für die Vorarbeit! Der Code ist neu geschrieben. Modul-ID, Befehle (`FAIKIN_…`) und Variablen sind dieselben – es ist ein Update von „Faikin 4 Daikin“, bestehende Instanzen, Variablen und Archive bleiben erhalten.
 
@@ -73,7 +73,7 @@ Unter „Einstellungen des Faikout“ im Formular (unten) lassen sich Meldeinter
 | Gruppe | Werte (Ident) |
 |---|---|
 | Betrieb | Eingeschaltet (`status_power`), Betriebsart (`status_mode`: 1 Heizen, 2 Kühlen, 3 Automatik, 4 Lüften, 5 Entfeuchten), Solltemperatur (`status_temp`), Lüfterstufe (`status_fan`: -1 Nacht, 0 Automatik, 1–5), Lamellen vertikal/horizontal (`status_swingv`, `status_swingh`), Eco (`status_econo`), Powerful (`status_powerful`), Komfort-Luftstrom (`status_comfort`), Leises Außengerät (`status_quiet`), Präsenzsensor (`status_sensor`), Streamer (`status_streamer`), LED (`status_led`), Leistungsbegrenzung (`status_demand`), Beim Einschalten Nachtmodus (`silentModeOnStart`, Option des Moduls, nur mit Freigabe), Heizbetrieb (`status_heat`), Klimagerät erreichbar (`status_online`), Externe Regelung (`status_control`, aus), Heizen/Kühlen gesperrt (`status_slave`, aus), Frostschutz (`status_antifreeze`) |
-| Messwerte | Raum- (`status_home`), Außen- (`status_outside`), Ansaug- (`status_inlet`), Kältemitteltemperatur (`status_liquid`), Luftfeuchtigkeit (`status_hum`), Lüfterdrehzahl (`status_fanrpm`), Kompressor-Frequenz (`status_comp`), Sollwert am Gerät (`status_unit_temp`, nur mit eigenem Raumfühler oder Absenkung) |
+| Messwerte | Temperatur am Gerät (`status_home`, bei älteren Instanzen „Raumtemperatur“ – das ist der Fühler im Innengerät), Außen- (`status_outside`), Ansaug- (`status_inlet`), Kältemitteltemperatur (`status_liquid`), Luftfeuchtigkeit (`status_hum`), Lüfterdrehzahl (`status_fanrpm`), Kompressor-Frequenz (`status_comp`), Sollwert am Gerät (`status_unit_temp`, nur mit eigenem Raumfühler oder Absenkung) |
 | Energie | aktuelle Leistung in W (`status_consumption`), Energiezähler Außengerät (`status_Wh` – bei Multisplit für alle Innengeräte gemeinsam, jedes Innengerät meldet ihn mit), Heizen (`status_Whheating`), Kühlen (`status_Whcooling`) – in kWh |
 | Faikout-Automatik | freigegeben (`status_autoe`), automatisch ein/aus (`status_autop`), Solltemperatur (`status_autot`), Bereich ± (`status_autor`), Ein-/Ausschaltzeit (`status_autoon`, `status_autooff`, „–“ = keine), Referenztemperatur (`status_env`) |
 | BLE-Sensor | Name (`status_autob`), Temperatur, Luftfeuchtigkeit, Batterie, Spannung (aus) |
@@ -140,6 +140,7 @@ Der Fühler im Innengerät sitzt meist oben unter der Decke und misst oft ein pa
 Im Formular unter „Fensterkontakte“ einen oder mehrere Kontakte eintragen (zwei Listen, siehe unten) und die Wartezeit einstellen (Standard 60 Sekunden). „Steuerung freigeben“ muss angehakt sein.
 
 - **Ein Fenster geht auf:** Nach der Wartezeit schaltet das Modul das Klimagerät aus – wenn es läuft. Wird das Fenster vorher geschlossen, passiert nichts.
+- **„Bei offenem Fenster“ → „Nur herunterregeln“:** Statt auszuschalten bleibt das Gerät an (die Klappen bleiben offen), seine Solltemperatur geht beim Heizen auf das Minimum, beim Kühlen auf das Maximum (`t.min`/`t.max` des Faikout, sonst 16/32 °C). Sind alle Fenster zu, gilt wieder die Solltemperatur. Die Solltemperatur selbst bleibt dabei stehen; den Wert am Gerät zeigt „Sollwert am Gerät“.
 - **Alle Fenster wieder zu:** Das Klimagerät geht wieder an, aber nur, wenn das Modul es ausgeschaltet hat. Betriebsart und Temperatur behält das Gerät selbst.
 - **Bei offenem Fenster von Hand eingeschaltet:** Das Modul lässt es an, bis alle Fenster einmal zu waren.
 - **Ja/Nein-Kontakte** (Boolean, z. B. KNX): in die erste Liste. `true` = offen; meldet ein Kontakt `true` = zu, „Umgekehrt“ anhaken. Hat ein Fenster bei KNX zwei Kontakte („offen“ und „gekippt“): Soll gekippt mit abschalten, beide eintragen, sonst nur „offen“.
@@ -188,11 +189,12 @@ FAIKIN_SelectAllValues(int $InstanzID, bool $Show);       // im offenen Formular
 
 ## 10. Fehlersuche
 
-- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 7)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
+- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 8)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
 - **„Noch keine Nachricht“:** MQTT-Einstellungen im Faikout prüfen (Server = IP von Symcon, Benutzer/Passwort der MQTT-Server-Instanz). In der Weboberfläche des Faikout muss MQTT verbunden sein.
 - **Debug:** Im Debug-Fenster der Instanz steht jede Nachricht mit Topic und Inhalt. Bei Problemen bitte einen Ausschnitt davon schicken.
 - **Präsenzsensor („Intelligent Eye“) schaltet die LED des Innengeräts aus:** Das liegt an der Daikin-Schnittstelle, nicht am Modul. Präsenzsensor und LED stehen im Befehl an das Gerät an derselben Stelle; Geräte ohne Präsenzsensor lesen sie als LED-Helligkeit. Hat das Gerät keinen Präsenzsensor: in der Weboberfläche des Faikout den Sensor abschalten (Einstellung `nosensor`) und im Modul den Wert „Präsenzsensor“ abwählen.
-- **Eigener Raumfühler:** Unter „Eigener Raumtemperatur-Fühler“ steht im Formular, wann zuletzt gesendet wurde oder warum nicht.
+- **Eigener Raumfühler:** Unter „Eigener Raumtemperatur-Fühler“ steht im Formular, wann zuletzt gesendet wurde oder warum nicht. Welcher Wert ist was: „Temperatur am Gerät“ (bei älteren Instanzen „Raumtemperatur“) = Fühler im Innengerät, „Referenztemperatur“ = dein Raumfühler, wie ihn der Faikout verwendet, „Sollwert am Gerät“ = was der Faikout dem Gerät gerade vorgibt.
+- **Einstellungen des Faikout kommen nicht an** (Formular zeigt Standardwerte, Grenzen t.min/t.max greifen nicht): „Einstellungen neu laden“ drücken und im Debug nach Zeilen mit „setting“ schauen (`setting/<host>` oder `info/<host>/setting`) – beide werden ausgewertet.
 
 ## 11. Lizenz und Markenhinweis
 

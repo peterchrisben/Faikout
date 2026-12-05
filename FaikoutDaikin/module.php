@@ -13,7 +13,7 @@ require_once __DIR__ . '/../libs/FaikoutVersion.php';
  *   state/<host>/status   all air-con values, on change (setting "livestatus") or on request
  *   Faikout/<host>        periodic report every "reporting" seconds, values may be [min, avg, max]
  *                         (older firmware: Faikin/<host>)
- *   setting/<host>        settings, sent back after an empty setting/<host>
+ *   setting/<host>        settings, sent back after an empty setting/<host> (some firmware: info/<host>/setting)
  *   error/<host>/<what>   errors, e.g. comms, failed-set, control
  *   command/<host>/…      commands to the Faikout
  *
@@ -90,6 +90,7 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterPropertyString('WindowContacts', '[]');      // yes/no contacts: VariableID, Inverted
         $this->RegisterPropertyString('WindowValueContacts', '[]'); // contacts with several states: VariableID, OpenValues
         $this->RegisterPropertyInteger('WindowDelay', 60);
+        $this->RegisterPropertyInteger('WindowAction', 0);          // 0 = switch off, 1 = only turn down
 
         // Same name as in Kris' module, so a known device ID is kept on update
         $this->RegisterAttributeString('state_id', '');
@@ -115,6 +116,7 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterAttributeBoolean('WindowPaused', false);
         $this->RegisterAttributeInteger('WindowPausedAt', 0);
         $this->RegisterAttributeBoolean('WindowOverride', false);
+        $this->RegisterAttributeBoolean('WindowLowered', false);     // turned down (not off) for an open window
 
         $this->RegisterTimer('Refresh', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Refresh\', \'\');');
         $this->RegisterTimer('Verify', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Verify\', \'\');');
@@ -138,6 +140,10 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterLinkedVariables();
         if ($this->ReadAttributeBoolean('SetbackOn') && !$this->SetbackConfigured()) {
             $this->EndSetbackWithoutFunction();
+        }
+        if ($this->ReadAttributeBoolean('WindowLowered') && !$this->WindowLowerConfigured()) {
+            $this->WriteAttributeBoolean('WindowLowered', false);
+            $this->RestoreUnitTarget();
         }
         if (!$this->RoomSensorActive()) {
             $this->WriteAttributeString('RoomInfo', '');
@@ -278,7 +284,7 @@ class FaikoutDaikin extends IPSModule
             $this->HandleValues($payload, false);
         } elseif (in_array($prefix, self::APP_TOPICS, true) && $suffix === '') {
             $this->HandleValues($payload, true);
-        } elseif ($prefix === 'setting' && $suffix === '') {
+        } elseif (($prefix === 'setting' && $suffix === '') || ($prefix === 'info' && in_array(strtolower($suffix), ['setting', 'settings'], true))) {
             $this->HandleSettings($payload);
         } elseif ($prefix === 'error') {
             $this->HandleError($suffix, $payload, $raw);
@@ -400,8 +406,8 @@ class FaikoutDaikin extends IPSModule
         }
         if ($owned) {
             $this->FollowRoomTarget($payload);
-            if ($this->SetbackActive() && $modeBefore !== null && $this->CurrentMode() !== $modeBefore) {
-                $this->ApplyTarget(); // heating ↔ cooling: the setback goes the other way
+            if (($this->SetbackActive() || $this->ReadAttributeBoolean('WindowLowered')) && $modeBefore !== null && $this->CurrentMode() !== $modeBefore) {
+                $this->ApplyTarget(); // heating ↔ cooling: setback / turning down go the other way
             }
         }
         if (array_key_exists('power', $payload) && $this->ToBool($payload['power'], $report) === true) {
@@ -1069,10 +1075,13 @@ class FaikoutDaikin extends IPSModule
         $this->AddPending('status_unit_temp', $effective);
     }
 
-    /** Normal target ± setback, within the range of the unit. */
+    /** Normal target ± setback, within the range of the unit; window open and "turn down": minimum (cooling: maximum). */
     private function EffectiveTarget(): float
     {
         [$min, $max] = $this->TempRange();
+        if ($this->ReadAttributeBoolean('WindowLowered') && $this->WindowLowerConfigured()) {
+            return $this->Cooling() ? $max : $min;
+        }
         return max($min, min($max, $this->RoomTarget() + $this->SetbackOffset()));
     }
 
@@ -1083,7 +1092,9 @@ class FaikoutDaikin extends IPSModule
         $offset = $this->SetbackOffset();
         $autot = $payload['autot'] ?? null;
         $device = isset($payload['temp']) && is_numeric($payload['temp']) ? (float) $payload['temp'] : null;
-        if (is_numeric($autot) && (float) $autot >= $min && (float) $autot <= $max && $this->AutoActive()) {
+        if ($this->ReadAttributeBoolean('WindowLowered')) {
+            // autot / setpoint are turned down for the open window – they say nothing about the normal target
+        } elseif (is_numeric($autot) && (float) $autot >= $min && (float) $autot <= $max && $this->AutoActive()) {
             $this->WriteAttributeFloat('RoomTarget', $this->Clamp((float) $autot - $offset));
         } elseif ($device !== null && !$this->RoomSensorActive() && $this->ReadAttributeFloat('RoomTarget') > 0
             && abs($device - $this->ReadAttributeFloat('LastUnitCommand')) > 0.05) {
@@ -1213,10 +1224,21 @@ class FaikoutDaikin extends IPSModule
 
     // ------------------------------------------------------------ setback and target range
 
-    /** The module keeps "Target temperature" itself (room sensor or setback set up). */
+    /** The module keeps "Target temperature" itself (room sensor, setback or "turn down" for windows set up). */
     private function ModuleOwnsTarget(): bool
     {
-        return $this->RoomSensorActive() || $this->SetbackConfigured();
+        return $this->RoomSensorActive() || $this->SetbackConfigured() || $this->WindowLowerConfigured();
+    }
+
+    private function WindowLowerConfigured(): bool
+    {
+        return $this->ReadPropertyInteger('WindowAction') === 1 && $this->WindowContacts() !== []
+            && $this->ControlAllowed() && $this->Hostname() !== '';
+    }
+
+    private function Cooling(): bool
+    {
+        return in_array($this->CurrentMode(), [FaikoutCatalog::MODES['C'], FaikoutCatalog::MODES['D']], true);
     }
 
     private function SetbackConfigured(): bool
@@ -1236,7 +1258,7 @@ class FaikoutDaikin extends IPSModule
             return 0.0;
         }
         $delta = $this->ReadPropertyFloat('SetbackDelta');
-        return in_array($this->CurrentMode(), [FaikoutCatalog::MODES['C'], FaikoutCatalog::MODES['D']], true) ? $delta : -$delta;
+        return $this->Cooling() ? $delta : -$delta;
     }
 
     private function CurrentMode(): ?int
@@ -1264,6 +1286,12 @@ class FaikoutDaikin extends IPSModule
     private function EndSetbackWithoutFunction(): void
     {
         $this->WriteAttributeBoolean('SetbackOn', false);
+        $this->RestoreUnitTarget();
+    }
+
+    /** A function that moved the setpoint of the unit was removed: set the unit back to the normal target. */
+    private function RestoreUnitTarget(): void
+    {
         $target = $this->ReadAttributeFloat('RoomTarget');
         if ($target > 0 && $this->ControlAllowed() && !$this->RoomSensorActive() && $this->Hostname() !== '' && $this->HasActiveParent()) {
             $this->Publish('command/' . $this->Hostname(), json_encode(['temp' => $target]));
@@ -1387,6 +1415,7 @@ class FaikoutDaikin extends IPSModule
             $this->SetTimerInterval('Window', 0);
             $this->WriteAttributeBoolean('WindowPaused', false);
             $this->WriteAttributeBoolean('WindowOverride', false);
+            $this->WriteAttributeBoolean('WindowLowered', false);
             return;
         }
         $open = $this->WindowOpen();
@@ -1398,8 +1427,13 @@ class FaikoutDaikin extends IPSModule
                 $this->WriteAttributeBoolean('WindowPaused', false);
                 $this->SwitchForWindow(true, $this->Translate('All windows closed – air conditioner switched on again.'));
             }
+            if ($this->ReadAttributeBoolean('WindowLowered')) {
+                $this->WriteAttributeBoolean('WindowLowered', false);
+                $this->ApplyTarget();
+                $this->ShowControlResult(sprintf($this->Translate('All windows closed – back to %s.'), $this->FormatValue('status_temp', $this->EffectiveTarget())));
+            }
         } elseif (!$this->ReadAttributeBoolean('WindowPaused') && !$this->ReadAttributeBoolean('WindowOverride')
-            && $this->GetTimerInterval('Window') === 0) {
+            && !$this->ReadAttributeBoolean('WindowLowered') && $this->GetTimerInterval('Window') === 0) {
             $delay = max(0, $this->ReadPropertyInteger('WindowDelay'));
             if ($delay === 0) {
                 $this->WindowTimer();
@@ -1415,7 +1449,15 @@ class FaikoutDaikin extends IPSModule
     {
         $this->SetTimerInterval('Window', 0);
         if (!$this->WindowOpen() || $this->ReadAttributeBoolean('WindowPaused') || $this->ReadAttributeBoolean('WindowOverride')
-            || !$this->ControlAllowed()) {
+            || $this->ReadAttributeBoolean('WindowLowered') || !$this->ControlAllowed()) {
+            return;
+        }
+        if ($this->WindowLowerConfigured()) {
+            // Keep the unit running (flaps stay open), but no heating/cooling while the window is open
+            $this->WriteAttributeBoolean('WindowLowered', true);
+            $this->ApplyTarget();
+            $this->ShowControlResult(sprintf($this->Translate('Window open – air conditioner turned down to %s.'), $this->FormatValue('status_temp', $this->EffectiveTarget())));
+            $this->UpdateFormField('WindowInfo', 'caption', $this->WindowInfoText());
             return;
         }
         $power = @$this->GetIDForIdent('status_power');
@@ -1464,6 +1506,9 @@ class FaikoutDaikin extends IPSModule
         if ($this->ReadAttributeBoolean('WindowPaused')) {
             return $this->Translate('Switched off by the window contact – switches on again when all windows are closed.');
         }
+        if ($this->ReadAttributeBoolean('WindowLowered')) {
+            return $this->Translate('Turned down by the window contact – back to the target temperature when all windows are closed.');
+        }
         if ($this->ReadAttributeBoolean('WindowOverride')) {
             return $this->Translate('Switched on by hand while a window is open.');
         }
@@ -1471,7 +1516,9 @@ class FaikoutDaikin extends IPSModule
             return $this->Translate('All windows closed.');
         }
         if ($this->GetTimerInterval('Window') > 0) {
-            return sprintf($this->Translate('Window open – switching off after %d s unless it is closed.'), $this->ReadPropertyInteger('WindowDelay'));
+            return $this->ReadPropertyInteger('WindowAction') === 1
+                ? sprintf($this->Translate('Window open – turning down after %d s unless it is closed.'), $this->ReadPropertyInteger('WindowDelay'))
+                : sprintf($this->Translate('Window open – switching off after %d s unless it is closed.'), $this->ReadPropertyInteger('WindowDelay'));
         }
         return $this->Translate('Window open.');
     }
