@@ -2,7 +2,7 @@
 
 Symcon-Modul für Daikin-Klimageräte mit einem **Faikout**-Modul (früher **Faikin**). Der Faikout ist eine kleine ESP32-Platine, die an die Service-Schnittstelle des Innengeräts (S21 bzw. X50) gesteckt wird und das Klimagerät lokal über MQTT bereitstellt – ohne Daikin-Cloud.
 
-**Aktuelle Version:** 2.1 (Build 9)
+**Aktuelle Version:** 2.1 (Build 10)
 
 Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzki.faikin4daikin) von Kris, der die Weiterentwicklung seiner Module 2025 beendet und zur Übernahme freigegeben hat ([Forum](https://community.symcon.de/t/supportende-meiner-module/141740)). Danke, Kris, für die Vorarbeit! Der Code ist neu geschrieben. Modul-ID, Befehle (`FAIKIN_…`) und Variablen sind dieselben – es ist ein Update von „Faikin 4 Daikin“, bestehende Instanzen, Variablen und Archive bleiben erhalten.
 
@@ -140,7 +140,7 @@ Der Fühler im Innengerät sitzt meist oben unter der Decke und misst oft ein pa
 **Feinabstimmung:**
 
 - **Der Fühler muss die Raumtemperatur treffen.** Der Faikout regelt mit genau dem Wert, den der Fühler liefert. Ein Fühler an einer kalten Außenwand misst weniger als die Luft im Raum – dann heizt das Gerät, bis der Fühler das Soll meldet. Lieber einen Fühler an einer Innenwand oder frei im Raum nehmen.
-- **Das Gerät läuft kräftig an:** Liegt der Raum unter dem Soll, stellt der Faikout den Sollwert am Gerät absichtlich höher (Soll + Unterschied Gerätefühler ↔ eigener Fühler + `heat.over`, Standard 6 °C), damit sicher geheizt wird; ist das Soll erreicht, nimmt er ihn um `heat.back` zurück. Beim Kühlen entsprechend `cool.over`/`cool.back`. Ist das zu kräftig, „Heizen: over“ unter „Einstellungen des Faikout“ kleiner stellen, z. B. 2. Fährt das Gerät nach Erreichen des Solls zu zögerlich herunter, „Heizen: back“ größer stellen, z. B. 3. Wie schnell das Gerät dann tatsächlich die Leistung zurücknimmt, entscheidet es selbst – ein Inverter fährt schrittweise herunter.
+- **Das Gerät läuft kräftig an:** Liegt der Raum unter dem Soll, stellt der Faikout den Sollwert am Gerät absichtlich höher (Soll + Unterschied Gerätefühler ↔ eigener Fühler + `heat.over`, Standard 6 °C), damit sicher geheizt wird; ist das Soll erreicht, nimmt er ihn um `heat.back` zurück. Beim Kühlen entsprechend `cool.over`/`cool.back`. Ist das zu kräftig, „Heizen: over“ unter „Einstellungen des Faikout“ kleiner stellen, z. B. 2. Fährt das Gerät nach Erreichen des Solls zu zögerlich herunter, „Heizen: back“ größer stellen, z. B. 3. **Taktet das Gerät** (Lüfter hoch, kurz darauf aus, wieder an), springt der Sollwert am Gerät zwischen „Soll + over“ und „Soll − back“ hin und her – mit den Standardwerten 6/6 sind das 12 Grad. Dann „over“ und „back“ beide kleiner stellen, z. B. 2 und 2: Das Gerät bekommt kleinere Sprünge und kann mit wenig Leistung durchlaufen. Am besten einen Wert nach dem anderen ändern und jeweils eine Weile beobachten. Wie schnell das Gerät dann tatsächlich die Leistung zurücknimmt, entscheidet es selbst – ein Inverter fährt schrittweise herunter.
 - **„Letzte abgelehnte Änderung“ zeigt z. B. `temp=32.0`:** Der Faikout wollte einen Sollwert schicken, den das Gerät nicht annimmt (viele Geräte heizen höchstens bis 30 °C). „Heizen: Gerät höchstens“ (`t.heatmax`) auf den Höchstwert der Fernbedienung beim Heizen stellen (beim Kühlen „Kühlen: Gerät mindestens“, `t.coolmin`).
 - **Fernbedienung:** Solange der Raumfühler aktiv ist, stellt der Faikout den Sollwert am Gerät laufend selbst – eine Temperatur von der Fernbedienung wird nach kurzer Zeit überschrieben. Temperatur also über „Solltemperatur“ in Symcon einstellen. Ausschalten per Fernbedienung geht normal; bei ausgeschaltetem Gerät regelt der Faikout nicht.
 - **Nachtabsenkung:** mit dem Schalter „Absenkung“ (siehe [Abschnitt 7](#7-absenkung)), z. B. per Wochenplan geschaltet.
@@ -200,12 +200,13 @@ FAIKIN_SelectAllValues(int $InstanzID, bool $Show);       // im offenen Formular
 
 ## 10. Fehlersuche
 
-- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 9)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
+- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 10)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
 - **„Noch keine Nachricht“:** MQTT-Einstellungen im Faikout prüfen (Server = IP von Symcon, Benutzer/Passwort der MQTT-Server-Instanz). In der Weboberfläche des Faikout muss MQTT verbunden sein.
 - **Debug:** Im Debug-Fenster der Instanz steht jede Nachricht mit Topic und Inhalt. Bei Problemen bitte einen Ausschnitt davon schicken.
 - **Präsenzsensor („Intelligent Eye“) schaltet die LED des Innengeräts aus:** Das liegt an der Daikin-Schnittstelle, nicht am Modul. Präsenzsensor und LED stehen im Befehl an das Gerät an derselben Stelle; Geräte ohne Präsenzsensor lesen sie als LED-Helligkeit. Hat das Gerät keinen Präsenzsensor: in der Weboberfläche des Faikout den Sensor abschalten (Einstellung `nosensor`) und im Modul den Wert „Präsenzsensor“ abwählen.
 - **Eigener Raumfühler:** Unter „Eigener Raumtemperatur-Fühler“ steht im Formular, wann zuletzt gesendet wurde oder warum nicht. Welcher Wert ist was: „Temperatur am Gerät“ (bei älteren Instanzen „Raumtemperatur“) = Fühler im Innengerät, „Referenztemperatur“ = dein Raumfühler, wie ihn der Faikout verwendet, „Sollwert am Gerät“ = was der Faikout dem Gerät gerade vorgibt.
 - **Einstellungen des Faikout kommen nicht an** (Regelwerte gesperrt, Grenzen t.min/t.max greifen nicht): „Einstellungen neu laden“ drücken und im Debug nach Zeilen mit „setting“ schauen. Der Faikout antwortet meist unter seiner Geräte-ID (`setting/<Geräte-ID>`) und schickt nur Werte, die vom Standard abweichen – fehlende Werte stehen auf Standard. Ausgewertet werden auch `setting/<host>` und `info/<host>/setting`.
+- **Regelwerte nach einem Update auf Build 10 prüfen:** Build 9 hat geänderte Regelwerte als Gruppe geschickt (z. B. `{"t":{"max":25}}`). Der Faikout setzt dabei die übrigen Werte der Gruppe auf Standard zurück (z. B. t.heatmax auf 32). Ab Build 10 geht jeder Wert einzeln an den Faikout (`setting/<host>/t.max`). Wer mit Build 9 Regelwerte gesendet hat: „Einstellungen neu laden“ und alle Werte kontrollieren.
 
 ## 11. Lizenz und Markenhinweis
 

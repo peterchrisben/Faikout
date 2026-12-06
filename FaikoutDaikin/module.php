@@ -816,8 +816,7 @@ class FaikoutDaikin extends IPSModule
         }
         $settings = [
             'reporting'  => max(0, min(3600, (int) ($input['reporting'] ?? 60))),
-            'livestatus' => (bool) ($input['livestatus'] ?? false),
-            'ha'         => ['enable' => (bool) ($input['haenable'] ?? true)] // same form as the Faikout reports it
+            'livestatus' => (bool) ($input['livestatus'] ?? false)
         ];
         // lockmode only when known or ticked – an unknown setting shown as "off" must not switch it off
         $known = $this->KnownSettings();
@@ -825,6 +824,8 @@ class FaikoutDaikin extends IPSModule
             $settings['lockmode'] = (bool) $input['lockmode'];
         }
         $this->Publish('setting/' . $this->Hostname(), json_encode($settings));
+        // "ha.enable" belongs to the group "ha" – see PublishSingleSetting()
+        $this->PublishSingleSetting('ha.enable', !empty($input['haenable'] ?? true) ? '1' : '0');
         $this->Publish('setting/' . $this->Hostname(), '');
         $this->ShowControlResult($this->Translate('Settings sent to the Faikout.'));
     }
@@ -832,7 +833,7 @@ class FaikoutDaikin extends IPSModule
     /**
      * Button "Send control values": heat.over/back, cool.over/back, t.min/max/heatmax/coolmin.
      * Only after the settings have been read (otherwise the form shows defaults, not the values of the Faikout),
-     * and only values that differ from the known ones – nested, as the Faikout reports them.
+     * and only values that differ from the known ones – each one on its own, see PublishSingleSetting().
      */
     private function SendControlSettings(string $json): void
     {
@@ -853,21 +854,32 @@ class FaikoutDaikin extends IPSModule
             $this->ShowControlResult($this->Translate('Not sent: the lowest target must be below the highest target.'));
             return;
         }
-        $settings = [];
         $changed = [];
         foreach (self::CONTROL_FIELDS as [$key, $group, $name]) {
             if (!isset($known[$key]) || (int) round((float) $known[$key]) !== $values[$key]) {
-                $settings[$group][$name] = $values[$key];
-                $changed[] = $group . '.' . $name . ' ' . $values[$key];
+                $changed[$group . '.' . $name] = $values[$key];
             }
         }
-        if ($settings === []) {
+        if ($changed === []) {
             $this->ShowControlResult($this->Translate('No value changed – nothing sent.'));
             return;
         }
-        $this->Publish('setting/' . $this->Hostname(), json_encode($settings));
+        foreach ($changed as $setting => $value) {
+            $this->PublishSingleSetting($setting, (string) $value);
+        }
         $this->Publish('setting/' . $this->Hostname(), '');
+        $changed = array_map(static fn (string $setting, int $value): string => $setting . ' ' . $value, array_keys($changed), $changed);
         $this->ShowControlResult(sprintf($this->Translate('Control values sent to the Faikout: %s'), implode(', ', $changed)));
+    }
+
+    /**
+     * Writes one setting of a group ("t.max", "heat.back", "ha.enable") via setting/<host>/<name>.
+     * Sent as an object ({"t":{"max":25}}) the Faikout resets the other settings of the group to their defaults
+     * (Martin, 06.12.2026: changing t.max set t.heatmax back to 32).
+     */
+    private function PublishSingleSetting(string $setting, string $value): void
+    {
+        $this->Publish('setting/' . $this->Hostname() . '/' . $setting, $value);
     }
 
     /** Values and switches of the panel "Settings of the Faikout" after new settings arrived */

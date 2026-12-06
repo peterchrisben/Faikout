@@ -2,6 +2,14 @@
 
 ## Version 2.1
 
+### Build 10 (06.12.2026)
+
+#### Behoben
+- **Regelwerte setzten andere Werte zurück** (Martin): Build 9 schickte geänderte Werte als Gruppe (`{"t":{"max":25}}`), der Faikout setzt dabei die übrigen Werte der Gruppe auf Standard (t.max geändert → t.heatmax wieder 32; heat.back geändert → heat.over wieder 6). Jetzt geht jeder Wert einzeln über `setting/<host>/<name>` (z. B. `setting/<host>/t.max`). Ebenso „Meldungen für Home Assistant“ (`ha.enable`), damit die übrigen ha-Einstellungen bleiben.
+
+#### Dokumentation
+- README: Hinweis zum Takten (over/back kleiner stellen), Werte nach Build 9 prüfen.
+
 ### Build 9 (05.12.2026)
 
 #### Neu

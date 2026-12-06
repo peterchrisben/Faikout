@@ -36,3 +36,4 @@
 | Regelwerte lesen | „Einstellungen neu laden“ → „Vom Faikout gelesen“, Felder zeigen die Werte der Weboberfläche (Detlev: heat.over 1, heat.back 1, t.max 25, t.heatmax 30), Solltemperatur nicht über t.max | Build 9 | offen |
 | Regelwerte senden | „Heizen: back“ ändern, senden → Weboberfläche zeigt den neuen Wert, Meldung nennt nur den geänderten Wert | Build 9 | offen |
 | Home Assistant | Haken „Meldungen für Home Assistant“ senden → Weboberfläche zeigt ha.enable | Build 9 | offen |
+| Regelwerte einzeln | t.max ändern, senden → nach „Einstellungen neu laden“ bleibt t.heatmax unverändert (Martin) | Build 10 | offen |

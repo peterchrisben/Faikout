@@ -451,7 +451,8 @@ check('Kris-Ident manual_restart', sent($k) === ['command/KrisAC/restart']);
 Stub::Call($k, 'ReloadSettings');
 check('Einstellungen anfordern', sent($k) === ['setting/KrisAC']);
 IPS_RequestAction($k, 'SendSettings', json_encode(['reporting' => 30, 'livestatus' => true, 'haenable' => false]));
-check('Einstellungen senden (ha.enable verschachtelt wie vom Faikout)', commands($k) === [['setting/KrisAC', ['reporting' => 30, 'livestatus' => true, 'ha' => ['enable' => false]]], ['setting/KrisAC', null]], json_encode(commands($k)));
+$c = commands($k);
+check('Einstellungen senden (ha.enable einzeln)', $c === [['setting/KrisAC', ['reporting' => 30, 'livestatus' => true]], ['setting/KrisAC/ha.enable', 0], ['setting/KrisAC', null]], json_encode($c));
 $form = json_decode(Stub::$instances[$k]->GetConfigurationForm(), true);
 check('Formular zeigt Geräte-Einstellungen', findItem($form['actions'], 'DevReporting')['value'] === 60 && findItem($form['actions'], 'DevHA')['value'] === true);
 
@@ -611,11 +612,11 @@ $form = json_decode(Stub::$instances[$l]->GetConfigurationForm(), true);
 check('Formular zeigt lockmode', findItem($form['actions'], 'DevLockmode')['value'] === true);
 sent($l);
 IPS_RequestAction($l, 'SendSettings', json_encode(['reporting' => 60, 'livestatus' => true, 'haenable' => true, 'lockmode' => false]));
-check('bekanntes lockmode lässt sich abschalten', in_array(['setting/LockAC', ['reporting' => 60, 'livestatus' => true, 'ha' => ['enable' => true], 'lockmode' => false]], commands($l), true));
+check('bekanntes lockmode lässt sich abschalten', in_array(['setting/LockAC', ['reporting' => 60, 'livestatus' => true, 'lockmode' => false]], commands($l), true));
 $u = Stub::CreateInstance($class, ['Hostname' => 'NewAC']);
 sent($u);
 IPS_RequestAction($u, 'SendSettings', json_encode(['reporting' => 30, 'livestatus' => true, 'haenable' => true, 'lockmode' => false]));
-check('unbekanntes lockmode wird nicht versehentlich abgeschaltet', in_array(['setting/NewAC', ['reporting' => 30, 'livestatus' => true, 'ha' => ['enable' => true]]], commands($u), true));
+check('unbekanntes lockmode wird nicht versehentlich abgeschaltet', in_array(['setting/NewAC', ['reporting' => 30, 'livestatus' => true]], commands($u), true));
 
 // ---------------------------------------------------------------- 17 window contacts (Build 6)
 $w = Stub::CreateInstance($class, ['Hostname' => 'WinAC', 'AllowControl' => true]);
@@ -924,8 +925,11 @@ check('Formular: lockmode', findItem($form['actions'], 'DevLockmode')['value'] =
 sent($sd);
 $all = ['heatover' => 1, 'heatback' => 3, 'coolover' => 6, 'coolback' => 6, 'tmin' => 16, 'tmax' => 25, 'theatmax' => 30, 'tcoolmin' => 16];
 IPS_RequestAction($sd, 'SendControlSettings', json_encode($all));
-check('nur geänderter Wert, verschachtelt', commands($sd) === [['setting/Faikout_Buero', ['heat' => ['back' => 3]]], ['setting/Faikout_Buero', null]], json_encode(commands($sd)));
+$c = commands($sd);
+check('nur geänderter Wert, einzeln (Gruppe nicht als Objekt)', $c === [['setting/Faikout_Buero/heat.back', 3], ['setting/Faikout_Buero', null]], json_encode($c));
 check('Meldung nennt heat.back 3', str_contains(attr($sd, 'LastControl'), 'heat.back 3'), attr($sd, 'LastControl'));
+receive($sd, 'setting/Faikout_Buero/heat.back', '3'); // our own message mirrored by the broker
+check('eigene Einzel-Einstellung (Echo) wird ignoriert', json_decode(attr($sd, 'DeviceSettings'), true)['heatback'] === 1);
 receive($sd, 'setting/Faikout_Buero', ['heat' => ['back' => 3]]); // a single value, not a complete report
 $known = json_decode(attr($sd, 'DeviceSettings'), true);
 check('einzelner Wert ändert nur diesen', $known['heatback'] === 3 && $known['tmax'] === 25 && $known['heatover'] === 1);
@@ -934,7 +938,8 @@ check('nichts geändert: nichts gesendet', sent($sd) === [] && str_contains(attr
 IPS_RequestAction($sd, 'SendControlSettings', json_encode(['tmin' => 26, 'tmax' => 25] + $all));
 check('t.min über t.max: nicht gesendet', sent($sd) === [] && str_contains(attr($sd, 'LastControl'), 'Nicht gesendet'));
 IPS_RequestAction($sd, 'SendControlSettings', json_encode(['tmin' => 18, 'tmax' => 26, 'coolover' => 99] + $all));
-check('mehrere Werte, außerhalb begrenzt', commands($sd) === [['setting/Faikout_Buero', ['cool' => ['over' => 20], 't' => ['min' => 18, 'max' => 26]]], ['setting/Faikout_Buero', null]], json_encode(commands($sd)));
+$c = commands($sd);
+check('mehrere Werte einzeln, außerhalb begrenzt', $c === [['setting/Faikout_Buero/cool.over', 20], ['setting/Faikout_Buero/t.min', 18], ['setting/Faikout_Buero/t.max', 26], ['setting/Faikout_Buero', null]], json_encode($c));
 unset($dump['t'], $dump['lockmode']);
 receive($sd, 'setting/B43A45AEBCF4', $dump);
 $known = json_decode(attr($sd, 'DeviceSettings'), true);
