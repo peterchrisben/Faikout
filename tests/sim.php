@@ -452,7 +452,7 @@ Stub::Call($k, 'ReloadSettings');
 check('Einstellungen anfordern', sent($k) === ['setting/KrisAC']);
 IPS_RequestAction($k, 'SendSettings', json_encode(['reporting' => 30, 'livestatus' => true, 'haenable' => false]));
 $c = commands($k);
-check('Einstellungen senden (ha.enable einzeln)', $c === [['setting/KrisAC', ['reporting' => 30, 'livestatus' => true]], ['setting/KrisAC/ha.enable', 0], ['setting/KrisAC', null]], json_encode($c));
+check('Einstellungen senden: ha erst nach dem Lesen (Gruppe nur vollständig)', $c === [['setting/KrisAC', ['reporting' => 30, 'livestatus' => true]], ['setting/KrisAC', null]], json_encode($c));
 $form = json_decode(Stub::$instances[$k]->GetConfigurationForm(), true);
 check('Formular zeigt Geräte-Einstellungen', findItem($form['actions'], 'DevReporting')['value'] === 60 && findItem($form['actions'], 'DevHA')['value'] === true);
 
@@ -926,7 +926,7 @@ sent($sd);
 $all = ['heatover' => 1, 'heatback' => 3, 'coolover' => 6, 'coolback' => 6, 'tmin' => 16, 'tmax' => 25, 'theatmax' => 30, 'tcoolmin' => 16];
 IPS_RequestAction($sd, 'SendControlSettings', json_encode($all));
 $c = commands($sd);
-check('nur geänderter Wert, einzeln (Gruppe nicht als Objekt)', $c === [['setting/Faikout_Buero/heat.back', 3], ['setting/Faikout_Buero', null]], json_encode($c));
+check('geänderter Wert: Gruppe vollständig (heat.over bleibt 1)', $c === [['setting/Faikout_Buero', ['heat' => ['over' => 1, 'back' => 3]]], ['setting/Faikout_Buero', null]], json_encode($c));
 check('Meldung nennt heat.back 3', str_contains(attr($sd, 'LastControl'), 'heat.back 3'), attr($sd, 'LastControl'));
 receive($sd, 'setting/Faikout_Buero/heat.back', '3'); // our own message mirrored by the broker
 check('eigene Einzel-Einstellung (Echo) wird ignoriert', json_decode(attr($sd, 'DeviceSettings'), true)['heatback'] === 1);
@@ -939,7 +939,20 @@ IPS_RequestAction($sd, 'SendControlSettings', json_encode(['tmin' => 26, 'tmax' 
 check('t.min über t.max: nicht gesendet', sent($sd) === [] && str_contains(attr($sd, 'LastControl'), 'Nicht gesendet'));
 IPS_RequestAction($sd, 'SendControlSettings', json_encode(['tmin' => 18, 'tmax' => 26, 'coolover' => 99] + $all));
 $c = commands($sd);
-check('mehrere Werte einzeln, außerhalb begrenzt', $c === [['setting/Faikout_Buero/cool.over', 20], ['setting/Faikout_Buero/t.min', 18], ['setting/Faikout_Buero/t.max', 26], ['setting/Faikout_Buero', null]], json_encode($c));
+check('mehrere Werte, Gruppen vollständig, außerhalb begrenzt', $c === [['setting/Faikout_Buero', ['cool' => ['over' => 20, 'back' => 6],
+    't' => ['min' => 18, 'coolmin' => 16, 'max' => 26, 'heatmax' => 30, 'predicts' => 30, 'predictt' => 120, 'sample' => 900, 'control' => 600]]], ['setting/Faikout_Buero', null]], json_encode($c));
+// Home Assistant after reading: group "ha" complete, other ha settings kept
+receive($sd, 'setting/B43A45AEBCF4', ['ha' => ['enable' => true, 'domain' => 'home', 'fanrpm' => true], 't' => ['max' => 25, 'sample' => 600], 'mqtt' => ['host' => ['x']], 'wifi' => ['ssid' => 'Heim']]);
+sent($sd);
+IPS_RequestAction($sd, 'SendSettings', json_encode(['reporting' => 60, 'livestatus' => true, 'haenable' => false, 'lockmode' => false]));
+$c = commands($sd);
+check('ha.enable: Gruppe vollständig, domain/fanrpm bleiben', $c === [['setting/Faikout_Buero', ['reporting' => 60, 'livestatus' => true, 'lockmode' => false,
+    'ha' => ['enable' => false, 'switches' => false, 'fanrpm' => true, 'comprpm' => false, '1c' => false, 'ram' => false, 'domain' => 'home']]], ['setting/Faikout_Buero', null]], json_encode($c));
+IPS_RequestAction($sd, 'SendControlSettings', json_encode(['heatover' => 1, 'heatback' => 1, 'coolover' => 6, 'coolback' => 6, 'tmin' => 16, 'tmax' => 24, 'theatmax' => 32, 'tcoolmin' => 16]));
+$c = commands($sd);
+check('t.sample 600 aus dem Bericht bleibt erhalten', ($c[0][1]['t']['sample'] ?? null) === 600 && $c[0][1]['t']['max'] === 24, json_encode($c));
+$form = json_decode(Stub::$instances[$sd]->GetConfigurationForm(), true);
+check('Home Assistant nach dem Lesen bedienbar', findItem($form['actions'], 'DevHA')['enabled'] === true);
 unset($dump['t'], $dump['lockmode']);
 receive($sd, 'setting/B43A45AEBCF4', $dump);
 $known = json_decode(attr($sd, 'DeviceSettings'), true);

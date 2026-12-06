@@ -2,7 +2,7 @@
 
 Symcon-Modul für Daikin-Klimageräte mit einem **Faikout**-Modul (früher **Faikin**). Der Faikout ist eine kleine ESP32-Platine, die an die Service-Schnittstelle des Innengeräts (S21 bzw. X50) gesteckt wird und das Klimagerät lokal über MQTT bereitstellt – ohne Daikin-Cloud.
 
-**Aktuelle Version:** 2.1 (Build 10)
+**Aktuelle Version:** 2.1 (Build 11)
 
 Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzki.faikin4daikin) von Kris, der die Weiterentwicklung seiner Module 2025 beendet und zur Übernahme freigegeben hat ([Forum](https://community.symcon.de/t/supportende-meiner-module/141740)). Danke, Kris, für die Vorarbeit! Der Code ist neu geschrieben. Modul-ID, Befehle (`FAIKIN_…`) und Variablen sind dieselben – es ist ein Update von „Faikin 4 Daikin“, bestehende Instanzen, Variablen und Archive bleiben erhalten.
 
@@ -200,13 +200,14 @@ FAIKIN_SelectAllValues(int $InstanzID, bool $Show);       // im offenen Formular
 
 ## 10. Fehlersuche
 
-- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 10)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
+- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 11)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
 - **„Noch keine Nachricht“:** MQTT-Einstellungen im Faikout prüfen (Server = IP von Symcon, Benutzer/Passwort der MQTT-Server-Instanz). In der Weboberfläche des Faikout muss MQTT verbunden sein.
 - **Debug:** Im Debug-Fenster der Instanz steht jede Nachricht mit Topic und Inhalt. Bei Problemen bitte einen Ausschnitt davon schicken.
 - **Präsenzsensor („Intelligent Eye“) schaltet die LED des Innengeräts aus:** Das liegt an der Daikin-Schnittstelle, nicht am Modul. Präsenzsensor und LED stehen im Befehl an das Gerät an derselben Stelle; Geräte ohne Präsenzsensor lesen sie als LED-Helligkeit. Hat das Gerät keinen Präsenzsensor: in der Weboberfläche des Faikout den Sensor abschalten (Einstellung `nosensor`) und im Modul den Wert „Präsenzsensor“ abwählen.
 - **Eigener Raumfühler:** Unter „Eigener Raumtemperatur-Fühler“ steht im Formular, wann zuletzt gesendet wurde oder warum nicht. Welcher Wert ist was: „Temperatur am Gerät“ (bei älteren Instanzen „Raumtemperatur“) = Fühler im Innengerät, „Referenztemperatur“ = dein Raumfühler, wie ihn der Faikout verwendet, „Sollwert am Gerät“ = was der Faikout dem Gerät gerade vorgibt.
 - **Einstellungen des Faikout kommen nicht an** (Regelwerte gesperrt, Grenzen t.min/t.max greifen nicht): „Einstellungen neu laden“ drücken und im Debug nach Zeilen mit „setting“ schauen. Der Faikout antwortet meist unter seiner Geräte-ID (`setting/<Geräte-ID>`) und schickt nur Werte, die vom Standard abweichen – fehlende Werte stehen auf Standard. Ausgewertet werden auch `setting/<host>` und `info/<host>/setting`.
-- **Regelwerte nach einem Update auf Build 10 prüfen:** Build 9 hat geänderte Regelwerte als Gruppe geschickt (z. B. `{"t":{"max":25}}`). Der Faikout setzt dabei die übrigen Werte der Gruppe auf Standard zurück (z. B. t.heatmax auf 32). Ab Build 10 geht jeder Wert einzeln an den Faikout (`setting/<host>/t.max`). Wer mit Build 9 Regelwerte gesendet hat: „Einstellungen neu laden“ und alle Werte kontrollieren.
+- **Regelwerte nach einem Update auf Build 11 prüfen:** Der Faikout nimmt eine Gruppe von Einstellungen (alle `t.…`, alle `heat.…`, alle `cool.…`, alle `ha.…`) nur als Ganzes an – was in der Gruppe fehlt, setzt er auf Standard. Build 9 schickte nur den geänderten Wert (t.max geändert → t.heatmax wieder 32), Build 10 einzeln, was der Faikout offenbar nicht übernommen hat. Ab Build 11 schickt das Modul immer die ganze Gruppe: geänderte Werte plus die gelesenen bzw. Standardwerte. Wer mit Build 9 oder 10 Regelwerte gesendet hat: „Einstellungen neu laden“ und alle Werte kontrollieren.
+- **„Meldungen für Home Assistant“ grau:** Der Schalter gehört zur Gruppe `ha.…` und lässt sich erst ändern, wenn die Einstellungen gelesen sind („Einstellungen neu laden“).
 
 ## 11. Lizenz und Markenhinweis
 

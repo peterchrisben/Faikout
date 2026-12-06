@@ -82,6 +82,19 @@ class FaikoutDaikin extends IPSModule
      */
     private const SETTING_DEFAULTS = ['lockmode' => false, 'heatover' => 6, 'heatback' => 6, 'coolover' => 6,
         'coolback' => 6, 'tmin' => 16, 'tmax' => 32, 'theatmax' => 32, 'tcoolmin' => 16];
+    /**
+     * All settings of the groups the module writes, with their defaults (settings.def of the Faikout).
+     * The Faikout takes a group only as a whole: {"t":{"max":25}} sets every other t.* setting back to its default
+     * (Martin, 06.12.2026). So a group is always sent complete – changed values plus the known or default rest.
+     */
+    private const GROUP_DEFAULTS = [
+        't'    => ['min' => 16, 'coolmin' => 16, 'max' => 32, 'heatmax' => 32, 'predicts' => 30, 'predictt' => 120,
+            'sample' => 900, 'control' => 600],
+        'heat' => ['over' => 6, 'back' => 6],
+        'cool' => ['over' => 6, 'back' => 6],
+        'ha'   => ['enable' => true, 'switches' => false, 'fanrpm' => false, 'comprpm' => false, '1c' => false,
+            'ram' => false, 'domain' => 'local']
+    ];
     /** Control values in the form: field => [setting key, group, name in the group, minimum, maximum] (whole °C) */
     private const CONTROL_FIELDS = [
         'DevHeatOver' => ['heatover', 'heat', 'over', 0, 20],
@@ -463,8 +476,21 @@ class FaikoutDaikin extends IPSModule
         $flat = self::FlattenSettings($payload);
         $known = $this->KnownSettings();
         $rangeBefore = $this->TempRange();
+        $groups = $known['groups'] ?? [];
         if (self::IsCompleteSettings($flat)) {
             $known = array_merge($known, self::SETTING_DEFAULTS, ['read' => time()]);
+            $groups = []; // a complete report lists every value that is not the default
+        }
+        foreach ($flat as $name => $value) {
+            if (preg_match('/^(' . implode('|', array_keys(self::GROUP_DEFAULTS)) . ')\.(.+)$/', (string) $name, $m)
+                && array_key_exists($m[2], self::GROUP_DEFAULTS[$m[1]]) && !is_array($value)) {
+                $groups[$m[1] . '.' . $m[2]] = $value;
+            }
+        }
+        if ($groups !== []) {
+            $known['groups'] = $groups; // values of the groups that differ from the default
+        } else {
+            unset($known['groups']);
         }
         foreach ($flat as $name => $value) {
             $key = str_replace('.', '', strtolower($name));
@@ -823,9 +849,11 @@ class FaikoutDaikin extends IPSModule
         if (array_key_exists('lockmode', $input) && (!empty($input['lockmode']) || array_key_exists('lockmode', $known))) {
             $settings['lockmode'] = (bool) $input['lockmode'];
         }
+        // "ha.enable" belongs to the group "ha", which can only be sent complete – so only once it has been read
+        if (isset($known['read']) && array_key_exists('haenable', $input)) {
+            $settings += $this->CompleteGroups(['ha.enable' => (bool) $input['haenable']]);
+        }
         $this->Publish('setting/' . $this->Hostname(), json_encode($settings));
-        // "ha.enable" belongs to the group "ha" – see PublishSingleSetting()
-        $this->PublishSingleSetting('ha.enable', !empty($input['haenable'] ?? true) ? '1' : '0');
         $this->Publish('setting/' . $this->Hostname(), '');
         $this->ShowControlResult($this->Translate('Settings sent to the Faikout.'));
     }
@@ -833,7 +861,7 @@ class FaikoutDaikin extends IPSModule
     /**
      * Button "Send control values": heat.over/back, cool.over/back, t.min/max/heatmax/coolmin.
      * Only after the settings have been read (otherwise the form shows defaults, not the values of the Faikout),
-     * and only values that differ from the known ones – each one on its own, see PublishSingleSetting().
+     * and only if a value differs from the known one – its group goes complete, see GROUP_DEFAULTS.
      */
     private function SendControlSettings(string $json): void
     {
@@ -864,22 +892,32 @@ class FaikoutDaikin extends IPSModule
             $this->ShowControlResult($this->Translate('No value changed – nothing sent.'));
             return;
         }
-        foreach ($changed as $setting => $value) {
-            $this->PublishSingleSetting($setting, (string) $value);
-        }
+        $this->Publish('setting/' . $this->Hostname(), json_encode($this->CompleteGroups($changed)));
         $this->Publish('setting/' . $this->Hostname(), '');
         $changed = array_map(static fn (string $setting, int $value): string => $setting . ' ' . $value, array_keys($changed), $changed);
         $this->ShowControlResult(sprintf($this->Translate('Control values sent to the Faikout: %s'), implode(', ', $changed)));
     }
 
     /**
-     * Writes one setting of a group ("t.max", "heat.back", "ha.enable") via setting/<host>/<name>.
-     * Sent as an object ({"t":{"max":25}}) the Faikout resets the other settings of the group to their defaults
-     * (Martin, 06.12.2026: changing t.max set t.heatmax back to 32).
+     * ["t.max" => 25] → ["t" => [every t.* setting: 25 for max, the rest as known from the Faikout or its default]].
+     * Only groups with a changed value are included.
      */
-    private function PublishSingleSetting(string $setting, string $value): void
+    private function CompleteGroups(array $changes): array
     {
-        $this->Publish('setting/' . $this->Hostname() . '/' . $setting, $value);
+        $known = $this->KnownSettings()['groups'] ?? [];
+        $settings = [];
+        foreach ($changes as $setting => $value) {
+            [$group] = explode('.', $setting, 2);
+            if (isset($settings[$group])) {
+                continue;
+            }
+            foreach (self::GROUP_DEFAULTS[$group] as $name => $default) {
+                $full = $group . '.' . $name;
+                $current = $changes[$full] ?? $known[$full] ?? $default;
+                $settings[$group][$name] = is_bool($default) ? (bool) $current : (is_int($default) ? (int) round((float) $current) : (string) $current);
+            }
+        }
+        return $settings;
     }
 
     /** Values and switches of the panel "Settings of the Faikout" after new settings arrived */
@@ -894,6 +932,7 @@ class FaikoutDaikin extends IPSModule
             $this->UpdateFormField($field, 'enabled', $read);
         }
         $this->UpdateFormField('SendControl', 'enabled', $read);
+        $this->UpdateFormField('DevHA', 'enabled', $read);
         $this->UpdateFormField('ControlInfo', 'caption', $this->ControlInfoText());
     }
 
@@ -1783,6 +1822,9 @@ class FaikoutDaikin extends IPSModule
                     $values = $this->SettingFieldValues();
                     if (array_key_exists($item['name'], $values)) {
                         $item['value'] = $values[$item['name']];
+                    }
+                    if ($item['name'] === 'DevHA') {
+                        $item['enabled'] = isset($this->KnownSettings()['read']); // group "ha" needs the read values
                     }
                     break;
                 case 'DevHeatOver':

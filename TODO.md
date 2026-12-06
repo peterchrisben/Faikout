@@ -37,3 +37,4 @@
 | Regelwerte senden | „Heizen: back“ ändern, senden → Weboberfläche zeigt den neuen Wert, Meldung nennt nur den geänderten Wert | Build 9 | offen |
 | Home Assistant | Haken „Meldungen für Home Assistant“ senden → Weboberfläche zeigt ha.enable | Build 9 | offen |
 | Regelwerte einzeln | t.max ändern, senden → nach „Einstellungen neu laden“ bleibt t.heatmax unverändert (Martin) | Build 10 | offen |
+| Regelwerte als ganze Gruppe | heat.over/back auf 2/2 senden → nach „Einstellungen neu laden“ stehen 2/2, t.heatmax unverändert (Martin, Detlev) | Build 11 | offen |

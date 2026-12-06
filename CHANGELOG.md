@@ -2,6 +2,15 @@
 
 ## Version 2.1
 
+### Build 11 (06.12.2026)
+
+#### Behoben
+- **Regelwerte ließen sich mit Build 10 nicht ändern** (Martin: Werte springen beim Senden zurück) – Einzelwerte über `setting/<host>/<name>` hat der Faikout offenbar nicht übernommen. Jetzt geht immer die **ganze Gruppe** in einer Nachricht (`{"t":{"min":…,"coolmin":…,"max":…,"heatmax":…,"predicts":…,"predictt":…,"sample":…,"control":…}}`): geänderte Werte plus die vom Faikout gelesenen, sonst die Standardwerte. So bleibt kein Wert auf der Strecke (Fehler aus Build 9) und die Änderung kommt an.
+- „Meldungen für Home Assistant“ geht ebenso als ganze Gruppe `ha` (inkl. ha.domain usw.) und ist erst nach dem Lesen der Einstellungen bedienbar.
+
+#### Dokumentation
+- README: Fehlersuche Regelwerte/Gruppen, Home Assistant grau.
+
 ### Build 10 (06.12.2026)
 
 #### Behoben
