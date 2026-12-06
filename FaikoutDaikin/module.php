@@ -124,7 +124,7 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterPropertyString('WindowContacts', '[]');      // yes/no contacts: VariableID, Inverted
         $this->RegisterPropertyString('WindowValueContacts', '[]'); // contacts with several states: VariableID, OpenValues
         $this->RegisterPropertyInteger('WindowDelay', 60);
-        $this->RegisterPropertyInteger('WindowAction', 0);          // 0 = switch off, 1 = only turn down
+        $this->RegisterPropertyInteger('WindowAction', 0);          // 0 = switch off, 1 = only turn down, 2 = fan only
 
         // Same name as in Kris' module, so a known device ID is kept on update
         $this->RegisterAttributeString('state_id', '');
@@ -151,6 +151,7 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterAttributeInteger('WindowPausedAt', 0);
         $this->RegisterAttributeBoolean('WindowOverride', false);
         $this->RegisterAttributeBoolean('WindowLowered', false);     // turned down (not off) for an open window
+        $this->RegisterAttributeInteger('WindowFanMode', 0);         // switched to fan only for an open window: mode before (0 = not)
 
         $this->RegisterTimer('Refresh', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Refresh\', \'\');');
         $this->RegisterTimer('Verify', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Verify\', \'\');');
@@ -178,6 +179,9 @@ class FaikoutDaikin extends IPSModule
         if ($this->ReadAttributeBoolean('WindowLowered') && !$this->WindowLowerConfigured()) {
             $this->WriteAttributeBoolean('WindowLowered', false);
             $this->RestoreUnitTarget();
+        }
+        if ($this->ReadAttributeInteger('WindowFanMode') > 0 && !$this->WindowFanConfigured()) {
+            $this->EndWindowFan($this->Translate('Window contact changed – back to %s.'));
         }
         if (!$this->RoomSensorActive()) {
             $this->WriteAttributeString('RoomInfo', '');
@@ -446,6 +450,10 @@ class FaikoutDaikin extends IPSModule
             if (($this->SetbackActive() || $this->ReadAttributeBoolean('WindowLowered')) && $modeBefore !== null && $this->CurrentMode() !== $modeBefore) {
                 $this->ApplyTarget(); // heating ↔ cooling: setback / turning down go the other way
             }
+        }
+        if ($this->ReadAttributeInteger('WindowFanMode') > 0 && $modeBefore === FaikoutCatalog::MODES['F']
+            && $this->CurrentMode() !== FaikoutCatalog::MODES['F']) {
+            $this->WindowFanChangedByHand();
         }
         if (array_key_exists('power', $payload) && $this->ToBool($payload['power'], $report) === true) {
             $this->PowerOnReported();
@@ -1321,6 +1329,11 @@ class FaikoutDaikin extends IPSModule
         if (!$this->RoomSensorActive() || !$this->HasActiveParent()) {
             return;
         }
+        if ($this->ReadAttributeInteger('WindowFanMode') > 0) {
+            // Fan only for an open window: the Faikout must not regulate (and not switch the mode) meanwhile
+            $this->SetRoomInfo($this->Translate('Paused: window open, fan only.'));
+            return;
+        }
         $this->EnsureLockMode();
         if (!$force && time() - (int) $this->GetBuffer('RoomSent') < self::ROOM_MIN_GAP) {
             return;
@@ -1432,6 +1445,12 @@ class FaikoutDaikin extends IPSModule
     private function WindowLowerConfigured(): bool
     {
         return $this->ReadPropertyInteger('WindowAction') === 1 && $this->WindowContacts() !== []
+            && $this->ControlAllowed() && $this->Hostname() !== '';
+    }
+
+    private function WindowFanConfigured(): bool
+    {
+        return $this->ReadPropertyInteger('WindowAction') === 2 && $this->WindowContacts() !== []
             && $this->ControlAllowed() && $this->Hostname() !== '';
     }
 
@@ -1602,7 +1621,7 @@ class FaikoutDaikin extends IPSModule
             $this->WriteAttributeBoolean('WindowPaused', false);
             $this->WriteAttributeBoolean('WindowOverride', false);
             $this->WriteAttributeBoolean('WindowLowered', false);
-            return;
+            return; // a pending "fan only" is ended by ApplyChanges (WindowFanConfigured)
         }
         $open = $this->WindowOpen();
         $this->StoreValue('window_open', $open);
@@ -1618,8 +1637,12 @@ class FaikoutDaikin extends IPSModule
                 $this->ApplyTarget();
                 $this->ShowControlResult(sprintf($this->Translate('All windows closed – back to %s.'), $this->FormatValue('status_temp', $this->EffectiveTarget())));
             }
+            if ($this->ReadAttributeInteger('WindowFanMode') > 0) {
+                $this->EndWindowFan($this->Translate('All windows closed – back to %s.'));
+            }
         } elseif (!$this->ReadAttributeBoolean('WindowPaused') && !$this->ReadAttributeBoolean('WindowOverride')
-            && !$this->ReadAttributeBoolean('WindowLowered') && $this->GetTimerInterval('Window') === 0) {
+            && !$this->ReadAttributeBoolean('WindowLowered') && $this->ReadAttributeInteger('WindowFanMode') === 0
+            && $this->GetTimerInterval('Window') === 0) {
             $delay = max(0, $this->ReadPropertyInteger('WindowDelay'));
             if ($delay === 0) {
                 $this->WindowTimer();
@@ -1635,7 +1658,13 @@ class FaikoutDaikin extends IPSModule
     {
         $this->SetTimerInterval('Window', 0);
         if (!$this->WindowOpen() || $this->ReadAttributeBoolean('WindowPaused') || $this->ReadAttributeBoolean('WindowOverride')
-            || $this->ReadAttributeBoolean('WindowLowered') || !$this->ControlAllowed()) {
+            || $this->ReadAttributeBoolean('WindowLowered') || $this->ReadAttributeInteger('WindowFanMode') > 0
+            || !$this->ControlAllowed()) {
+            return;
+        }
+        if ($this->WindowFanConfigured()) {
+            $this->StartWindowFan();
+            $this->UpdateFormField('WindowInfo', 'caption', $this->WindowInfoText());
             return;
         }
         if ($this->WindowLowerConfigured()) {
@@ -1652,6 +1681,56 @@ class FaikoutDaikin extends IPSModule
             $this->WriteAttributeBoolean('WindowPaused', true);
             $this->WriteAttributeInteger('WindowPausedAt', time());
         }
+        $this->UpdateFormField('WindowInfo', 'caption', $this->WindowInfoText());
+    }
+
+    /**
+     * "Fan only" while a window is open (muckel, 06.12.2026): the unit keeps running without heating or cooling,
+     * so the flaps do not open and close with every window. Only when it is on and not in fan mode already.
+     */
+    private function StartWindowFan(): void
+    {
+        $power = @$this->GetIDForIdent('status_power');
+        $mode = $this->CurrentMode();
+        $fan = FaikoutCatalog::MODES['F'];
+        if ($power === false || GetValue($power) !== true || $mode === null || $mode === $fan || !in_array($mode, FaikoutCatalog::MODES, true)) {
+            return;
+        }
+        try {
+            $this->Control('status_mode', $fan);
+        } catch (Exception $e) {
+            $this->LogMessage(sprintf($this->Translate('Window contact: could not switch – %s'), $e->getMessage()), KL_WARNING);
+            return;
+        }
+        $this->WriteAttributeInteger('WindowFanMode', $mode);
+        $this->ShowControlResult($this->Translate('Window open – air conditioner switched to fan only.'));
+    }
+
+    /** Back to the mode from before "fan only" – unless somebody has chosen another mode meanwhile. */
+    private function EndWindowFan(string $text): void
+    {
+        $mode = $this->ReadAttributeInteger('WindowFanMode');
+        $this->WriteAttributeInteger('WindowFanMode', 0);
+        if ($mode > 0 && $this->CurrentMode() === FaikoutCatalog::MODES['F'] && $this->ControlAllowed()) {
+            try {
+                $this->Control('status_mode', $mode);
+                $this->ShowControlResult(sprintf($text, $this->FormatValue('status_mode', $mode)));
+            } catch (Exception $e) {
+                $this->LogMessage(sprintf($this->Translate('Window contact: could not switch – %s'), $e->getMessage()), KL_WARNING);
+            }
+        }
+        $this->SendRoomControl(true);
+    }
+
+    /** Another mode chosen by hand during "fan only": respect it, nothing to restore. */
+    private function WindowFanChangedByHand(): void
+    {
+        $this->WriteAttributeInteger('WindowFanMode', 0);
+        if ($this->WindowOpen()) {
+            $this->WriteAttributeBoolean('WindowOverride', true);
+            $this->ShowControlResult($this->Translate('Mode changed by hand while a window is open – the window contact waits until all windows are closed.'));
+        }
+        $this->SendRoomControl(true);
         $this->UpdateFormField('WindowInfo', 'caption', $this->WindowInfoText());
     }
 
@@ -1695,16 +1774,25 @@ class FaikoutDaikin extends IPSModule
         if ($this->ReadAttributeBoolean('WindowLowered')) {
             return $this->Translate('Turned down by the window contact – back to the target temperature when all windows are closed.');
         }
+        if ($this->ReadAttributeInteger('WindowFanMode') > 0) {
+            return $this->Translate('Switched to fan only by the window contact – back to the previous mode when all windows are closed.');
+        }
         if ($this->ReadAttributeBoolean('WindowOverride')) {
-            return $this->Translate('Switched on by hand while a window is open.');
+            return $this->Translate('Changed by hand while a window is open.');
         }
         if (!$this->WindowOpen()) {
             return $this->Translate('All windows closed.');
         }
         if ($this->GetTimerInterval('Window') > 0) {
-            return $this->ReadPropertyInteger('WindowAction') === 1
-                ? sprintf($this->Translate('Window open – turning down after %d s unless it is closed.'), $this->ReadPropertyInteger('WindowDelay'))
-                : sprintf($this->Translate('Window open – switching off after %d s unless it is closed.'), $this->ReadPropertyInteger('WindowDelay'));
+            $delay = $this->ReadPropertyInteger('WindowDelay');
+            switch ($this->ReadPropertyInteger('WindowAction')) {
+                case 1:
+                    return sprintf($this->Translate('Window open – turning down after %d s unless it is closed.'), $delay);
+                case 2:
+                    return sprintf($this->Translate('Window open – fan only after %d s unless it is closed.'), $delay);
+                default:
+                    return sprintf($this->Translate('Window open – switching off after %d s unless it is closed.'), $delay);
+            }
         }
         return $this->Translate('Window open.');
     }

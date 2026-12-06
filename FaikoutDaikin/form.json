@@ -171,12 +171,20 @@
                         {
                             "caption": "Only turn down",
                             "value": 1
+                        },
+                        {
+                            "caption": "Switch to fan only",
+                            "value": 2
                         }
                     ]
                 },
                 {
                     "type": "Label",
                     "caption": "\"Only turn down\": the air conditioner stays on (flaps stay open), but its target temperature goes to the minimum when heating (maximum when cooling) until all windows are closed – then the target temperature applies again."
+                },
+                {
+                    "type": "Label",
+                    "caption": "\"Switch to fan only\": the air conditioner keeps running as a fan without heating or cooling (the flaps stay open) until all windows are closed – then the previous mode applies again."
                 },
                 {
                     "type": "Label",

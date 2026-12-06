@@ -962,6 +962,73 @@ check('danach 30 °C erlaubt', in_array(['command/Faikout_Buero', ['temp' => 30]
 $form = json_decode(Stub::$instances[$sd]->GetConfigurationForm(), true);
 check('Knopf „Einstellungen neu laden“ im Formular', str_contains(json_encode($form['actions']), 'FAIKIN_ReloadSettings'));
 
+// ---------------------------------------------------------------- 21 window "fan only" (Build 12, wish of muckel)
+$wf = Stub::CreateInstance($class, ['Hostname' => 'FanAC', 'AllowControl' => true, 'WindowDelay' => 0, 'WindowAction' => 2]);
+receive($wf, 'state/FanAC/status', $plain);
+receive($wf, 'state/FanAC/status', ['power' => true, 'mode' => 'C', 'temp' => 24.0]);
+$wfc = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'Fenster');
+prop($wf, 'WindowContacts', json_encode([['VariableID' => $wfc, 'Inverted' => false]]));
+sent($wf);
+SetValueBoolean($wfc, true);
+$c = commands($wf);
+check('Fenster auf, Lüften: Betriebsart F, nicht aus', $c === [['command/FanAC', ['mode' => 'F']]], json_encode($c));
+check('Lüften: Meldung', str_contains(attr($wf, 'LastControl'), 'auf Lüften umgeschaltet'), attr($wf, 'LastControl'));
+check('Lüften: vorherige Betriebsart gemerkt (Kühlen)', attr($wf, 'WindowFanMode') === 2);
+receive($wf, 'state/FanAC/status', ['mode' => 'F']);
+$form = json_decode(Stub::$instances[$wf]->GetConfigurationForm(), true);
+check('Lüften: Hinweis im Formular', str_contains(findItem($form['elements'], 'WindowInfo')['caption'], 'auf Lüften umgeschaltet'));
+sent($wf);
+SetValueBoolean($wfc, false);
+$c = commands($wf);
+check('Fenster zu: zurück auf Kühlen', $c === [['command/FanAC', ['mode' => 'C']]], json_encode($c));
+check('Fenster zu: Meldung nennt Kühlen', str_contains(attr($wf, 'LastControl'), 'wieder Kühlen'), attr($wf, 'LastControl'));
+check('Fenster zu: Merker gelöscht', attr($wf, 'WindowFanMode') === 0);
+receive($wf, 'state/FanAC/status', ['mode' => 'C']);
+// changed by hand while the window is open
+sent($wf);
+SetValueBoolean($wfc, true);
+receive($wf, 'state/FanAC/status', ['mode' => 'F']);
+sent($wf);
+receive($wf, 'state/FanAC/status', ['mode' => 'H']);
+check('von Hand auf Heizen während Lüften: wird respektiert', attr($wf, 'WindowFanMode') === 0 && attr($wf, 'WindowOverride') === true);
+SetValueBoolean($wfc, false);
+check('danach Fenster zu: nichts zurückgestellt', sent($wf) === [] && attr($wf, 'WindowOverride') === false);
+// already fan mode / switched off: nothing to do
+receive($wf, 'state/FanAC/status', ['mode' => 'F']);
+SetValueBoolean($wfc, true);
+check('schon Lüften: nichts gesendet', sent($wf) === [] && attr($wf, 'WindowFanMode') === 0);
+SetValueBoolean($wfc, false);
+receive($wf, 'state/FanAC/status', ['mode' => 'C', 'power' => false]);
+SetValueBoolean($wfc, true);
+check('Gerät aus: nichts gesendet', sent($wf) === [] && attr($wf, 'WindowFanMode') === 0);
+SetValueBoolean($wfc, false);
+// option removed while fan only
+receive($wf, 'state/FanAC/status', ['mode' => 'C', 'power' => true]);
+SetValueBoolean($wfc, true);
+receive($wf, 'state/FanAC/status', ['mode' => 'F']);
+sent($wf);
+prop($wf, 'WindowAction', 0);
+check('Auswahl geändert während Lüften: zurück auf Kühlen', in_array(['command/FanAC', ['mode' => 'C']], commands($wf), true) && attr($wf, 'WindowFanMode') === 0);
+// room sensor: no control messages while fan only
+$wg = Stub::CreateInstance($class, ['Hostname' => 'FanRS', 'AllowControl' => true, 'WindowDelay' => 0, 'WindowAction' => 2]);
+receive($wg, 'state/FanRS/status', $plain);
+receive($wg, 'state/FanRS/status', ['power' => true, 'mode' => 'H']);
+$wgs = Stub_CreateVariable(VARIABLETYPE_FLOAT, 0.0);
+SetValueFloat($wgs, 21.0);
+$wgc = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false);
+IPS_SetProperty($wg, 'RoomSensor', $wgs);
+prop($wg, 'WindowContacts', json_encode([['VariableID' => $wgc, 'Inverted' => false]]));
+sent($wg);
+SetValueBoolean($wgc, true);
+receive($wg, 'state/FanRS/status', ['mode' => 'F']);
+sent($wg);
+Stub::$instances[$wg]->RequestAction('Refresh', 0);
+$c = commands($wg);
+check('Raumfühler: während Lüften kein control', array_filter($c, static fn ($m) => $m[0] === 'command/FanRS/control') === [], json_encode($c));
+SetValueBoolean($wgc, false);
+$c = commands($wg);
+check('Raumfühler: Fenster zu → Heizen und wieder control', in_array(['command/FanRS', ['mode' => 'H']], $c, true) && in_array(['command/FanRS/control', ['env' => 21, 'target' => 22]], $c, true), json_encode($c));
+
 // ---------------------------------------------------------------- 14 English console
 Stub::LoadLocale($dir, false);
 $en = Stub::CreateInstance($class, ['Hostname' => 'GuestAC']);

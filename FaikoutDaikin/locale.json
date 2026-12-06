@@ -136,7 +136,6 @@
             "Setpoint at the unit": "Sollwert am Gerät",
             "Switched off by the window contact – switches on again when all windows are closed.": "Vom Fensterkontakt ausgeschaltet – geht wieder an, wenn alle Fenster zu sind.",
             "Switched on by hand while a window is open – the window contact waits until all windows are closed.": "Bei offenem Fenster von Hand eingeschaltet – der Fensterkontakt wartet, bis alle Fenster zu sind.",
-            "Switched on by hand while a window is open.": "Bei offenem Fenster von Hand eingeschaltet.",
             "The selected room sensor variable does not exist.": "Die gewählte Raumfühler-Variable gibt es nicht.",
             "Variable": "Variable",
             "Waiting for the first transmission.": "Warte auf die erste Übertragung.",
@@ -203,7 +202,16 @@
             "Read the settings of the Faikout first (\"Reload settings\").": "Bitte erst die Einstellungen des Faikout lesen („Einstellungen neu laden“).",
             "Reload settings": "Einstellungen neu laden",
             "Send control values": "Regelwerte senden",
-            "Send the changed control values to the Faikout?": "Geänderte Regelwerte an den Faikout senden?"
+            "Send the changed control values to the Faikout?": "Geänderte Regelwerte an den Faikout senden?",
+            "Changed by hand while a window is open.": "Von Hand geändert, während ein Fenster offen ist.",
+            "Switch to fan only": "Auf Lüften umschalten",
+            "\"Switch to fan only\": the air conditioner keeps running as a fan without heating or cooling (the flaps stay open) until all windows are closed – then the previous mode applies again.": "„Auf Lüften umschalten“: Das Klimagerät läuft als Lüfter weiter, ohne zu heizen oder zu kühlen (die Klappen bleiben offen), bis alle Fenster zu sind – dann gilt wieder die vorherige Betriebsart.",
+            "Window contact changed – back to %s.": "Fensterkontakt geändert – wieder %s.",
+            "Paused: window open, fan only.": "Pausiert: Fenster offen, Gerät lüftet nur.",
+            "Window open – air conditioner switched to fan only.": "Fenster offen – Klimagerät auf Lüften umgeschaltet.",
+            "Mode changed by hand while a window is open – the window contact waits until all windows are closed.": "Betriebsart von Hand geändert, während ein Fenster offen ist – der Fensterkontakt wartet, bis alle Fenster zu sind.",
+            "Switched to fan only by the window contact – back to the previous mode when all windows are closed.": "Vom Fensterkontakt auf Lüften umgeschaltet – zurück zur vorherigen Betriebsart, wenn alle Fenster zu sind.",
+            "Window open – fan only after %d s unless it is closed.": "Fenster offen – nach %d s wird auf Lüften umgeschaltet, wenn es nicht geschlossen wird."
         }
     }
 }

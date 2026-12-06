@@ -2,6 +2,11 @@
 
 ## Version 2.1
 
+### Build 12 (06.12.2026)
+
+#### Neu
+- **Fensterkontakte: „Auf Lüften umschalten“** als dritte Auswahl bei „Bei offenem Fenster“ (Wunsch muckel): Fenster offen → nach der Wartezeit Betriebsart Lüften, alle Fenster zu → wieder die vorherige Betriebsart. Die Klappen bleiben offen. Von Hand gewählte Betriebsart wird respektiert; mit eigenem Raumfühler pausiert die Regelung währenddessen.
+
 ### Build 11 (06.12.2026)
 
 #### Behoben
