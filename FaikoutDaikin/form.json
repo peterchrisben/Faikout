@@ -162,7 +162,7 @@
                     "type": "Select",
                     "name": "WindowAction",
                     "caption": "When a window is open",
-                    "width": "260px",
+                    "width": "320px",
                     "options": [
                         {
                             "caption": "Switch off",
@@ -175,6 +175,10 @@
                         {
                             "caption": "Switch to fan only",
                             "value": 2
+                        },
+                        {
+                            "caption": "Cooling: fan, heating: turn down",
+                            "value": 3
                         }
                     ]
                 },
@@ -185,6 +189,10 @@
                 {
                     "type": "Label",
                     "caption": "\"Switch to fan only\": the air conditioner keeps running as a fan without heating or cooling (the flaps stay open) until all windows are closed – then the previous mode applies again."
+                },
+                {
+                    "type": "Label",
+                    "caption": "\"Cooling: fan, heating: turn down\": switches to fan only while cooling and only turns down while heating – for multi-split systems, where no indoor unit can run as a fan while another one is heating."
                 },
                 {
                     "type": "Label",

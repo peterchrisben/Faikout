@@ -124,7 +124,7 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterPropertyString('WindowContacts', '[]');      // yes/no contacts: VariableID, Inverted
         $this->RegisterPropertyString('WindowValueContacts', '[]'); // contacts with several states: VariableID, OpenValues
         $this->RegisterPropertyInteger('WindowDelay', 60);
-        $this->RegisterPropertyInteger('WindowAction', 0);          // 0 = switch off, 1 = only turn down, 2 = fan only
+        $this->RegisterPropertyInteger('WindowAction', 0);          // 0 = switch off, 1 = only turn down, 2 = fan only, 3 = cooling: fan only, heating: turn down
 
         // Same name as in Kris' module, so a known device ID is kept on update
         $this->RegisterAttributeString('state_id', '');
@@ -1444,14 +1444,23 @@ class FaikoutDaikin extends IPSModule
 
     private function WindowLowerConfigured(): bool
     {
-        return $this->ReadPropertyInteger('WindowAction') === 1 && $this->WindowContacts() !== []
+        return in_array($this->ReadPropertyInteger('WindowAction'), [1, 3], true) && $this->WindowContacts() !== []
             && $this->ControlAllowed() && $this->Hostname() !== '';
     }
 
     private function WindowFanConfigured(): bool
     {
-        return $this->ReadPropertyInteger('WindowAction') === 2 && $this->WindowContacts() !== []
+        return in_array($this->ReadPropertyInteger('WindowAction'), [2, 3], true) && $this->WindowContacts() !== []
             && $this->ControlAllowed() && $this->Hostname() !== '';
+    }
+
+    /**
+     * Fan only for the window that is open now? Option 3 (muckel, 12.12.2026) uses it only while cooling:
+     * on a multi-split no indoor unit can go to fan only while another one is heating – there it turns down instead.
+     */
+    private function WindowUsesFan(): bool
+    {
+        return $this->WindowFanConfigured() && ($this->ReadPropertyInteger('WindowAction') === 2 || $this->Cooling());
     }
 
     private function Cooling(): bool
@@ -1662,7 +1671,7 @@ class FaikoutDaikin extends IPSModule
             || !$this->ControlAllowed()) {
             return;
         }
-        if ($this->WindowFanConfigured()) {
+        if ($this->WindowUsesFan()) {
             $this->StartWindowFan();
             $this->UpdateFormField('WindowInfo', 'caption', $this->WindowInfoText());
             return;
@@ -1790,6 +1799,10 @@ class FaikoutDaikin extends IPSModule
                     return sprintf($this->Translate('Window open – turning down after %d s unless it is closed.'), $delay);
                 case 2:
                     return sprintf($this->Translate('Window open – fan only after %d s unless it is closed.'), $delay);
+                case 3:
+                    return $this->Cooling()
+                        ? sprintf($this->Translate('Window open – fan only after %d s unless it is closed.'), $delay)
+                        : sprintf($this->Translate('Window open – turning down after %d s unless it is closed.'), $delay);
                 default:
                     return sprintf($this->Translate('Window open – switching off after %d s unless it is closed.'), $delay);
             }

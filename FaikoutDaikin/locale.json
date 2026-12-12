@@ -211,7 +211,9 @@
             "Window open – air conditioner switched to fan only.": "Fenster offen – Klimagerät auf Lüften umgeschaltet.",
             "Mode changed by hand while a window is open – the window contact waits until all windows are closed.": "Betriebsart von Hand geändert, während ein Fenster offen ist – der Fensterkontakt wartet, bis alle Fenster zu sind.",
             "Switched to fan only by the window contact – back to the previous mode when all windows are closed.": "Vom Fensterkontakt auf Lüften umgeschaltet – zurück zur vorherigen Betriebsart, wenn alle Fenster zu sind.",
-            "Window open – fan only after %d s unless it is closed.": "Fenster offen – nach %d s wird auf Lüften umgeschaltet, wenn es nicht geschlossen wird."
+            "Window open – fan only after %d s unless it is closed.": "Fenster offen – nach %d s wird auf Lüften umgeschaltet, wenn es nicht geschlossen wird.",
+            "Cooling: fan, heating: turn down": "Kühlen: Lüften, Heizen: herunterregeln",
+            "\"Cooling: fan, heating: turn down\": switches to fan only while cooling and only turns down while heating – for multi-split systems, where no indoor unit can run as a fan while another one is heating.": "„Kühlen: Lüften, Heizen: herunterregeln“: Beim Kühlen wird auf Lüften umgeschaltet, beim Heizen nur heruntergeregelt – für Multisplit-Anlagen, bei denen kein Innengerät lüften kann, solange ein anderes heizt."
         }
     }
 }

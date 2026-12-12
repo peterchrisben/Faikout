@@ -1029,6 +1029,33 @@ SetValueBoolean($wgc, false);
 $c = commands($wg);
 check('Raumfühler: Fenster zu → Heizen und wieder control', in_array(['command/FanRS', ['mode' => 'H']], $c, true) && in_array(['command/FanRS/control', ['env' => 21, 'target' => 22]], $c, true), json_encode($c));
 
+// ---------------------------------------------------------------- 22 window "cooling: fan, heating: turn down" (Build 13, muckel)
+$wm = Stub::CreateInstance($class, ['Hostname' => 'MixAC', 'AllowControl' => true, 'WindowDelay' => 0, 'WindowAction' => 3]);
+receive($wm, 'state/MixAC/status', $plain);
+receive($wm, 'state/MixAC/status', ['power' => true, 'mode' => 'H', 'temp' => 22.0]);
+$wmc = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'Fenster');
+prop($wm, 'WindowContacts', json_encode([['VariableID' => $wmc, 'Inverted' => false]]));
+receive($wm, 'state/MixAC/status', ['temp' => 22.0]);
+sent($wm);
+SetValueBoolean($wmc, true);
+$c = commands($wm);
+check('Auswahl 3, Heizen: herunterregeln, kein Lüften', $c === [['command/MixAC', ['temp' => 16]]] && attr($wm, 'WindowLowered') === true && attr($wm, 'WindowFanMode') === 0, json_encode($c));
+SetValueBoolean($wmc, false);
+$c = commands($wm);
+check('Auswahl 3, Heizen: Fenster zu → wieder Soll', $c === [['command/MixAC', ['temp' => 22]]], json_encode($c));
+receive($wm, 'state/MixAC/status', ['mode' => 'C', 'temp' => 22.0]);
+sent($wm);
+SetValueBoolean($wmc, true);
+$c = commands($wm);
+check('Auswahl 3, Kühlen: Lüften, nicht herunterregeln', $c === [['command/MixAC', ['mode' => 'F']]] && attr($wm, 'WindowFanMode') === 2 && attr($wm, 'WindowLowered') === false, json_encode($c));
+receive($wm, 'state/MixAC/status', ['mode' => 'F']);
+Stub::$instances[$wm]->ApplyChanges();
+check('Auswahl 3: Lüften bleibt bei „Übernehmen“ bestehen', attr($wm, 'WindowFanMode') === 2);
+sent($wm);
+SetValueBoolean($wmc, false);
+$c = commands($wm);
+check('Auswahl 3, Kühlen: Fenster zu → wieder Kühlen', in_array(['command/MixAC', ['mode' => 'C']], $c, true), json_encode($c));
+
 // ---------------------------------------------------------------- 14 English console
 Stub::LoadLocale($dir, false);
 $en = Stub::CreateInstance($class, ['Hostname' => 'GuestAC']);

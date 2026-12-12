@@ -39,3 +39,4 @@
 | Regelwerte einzeln | t.max ändern, senden → nach „Einstellungen neu laden“ bleibt t.heatmax unverändert (Martin) | Build 10 | offen |
 | Regelwerte als ganze Gruppe | heat.over/back auf 2/2 senden → nach „Einstellungen neu laden“ stehen 2/2, t.heatmax unverändert (Martin, Detlev) | Build 11 | offen |
 | Fenster: Auf Lüften umschalten | Kühlen an, Fenster auf → nach Wartezeit Lüften, Klappen bleiben offen; Fenster zu → wieder Kühlen (muckel) | Build 12 | offen |
+| Fenster: Kühlen Lüften / Heizen herunterregeln | Heizen an, Fenster auf → Sollwert am Gerät aufs Minimum, Gerät bleibt an; im Sommer beim Kühlen → Lüften (muckel, Multisplit) | Build 13 | offen |

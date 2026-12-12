@@ -2,6 +2,11 @@
 
 ## Version 2.1
 
+### Build 13 (12.12.2026)
+
+#### Neu
+- **Fensterkontakte: „Kühlen: Lüften, Heizen: herunterregeln“** als vierte Auswahl bei „Bei offenem Fenster“ (Vorschlag muckel): Bei Multisplit kann kein Innengerät lüften, solange ein anderes heizt. Beim Kühlen/Trocknen wird auf Lüften umgeschaltet, beim Heizen nur heruntergeregelt. Die bisherigen Auswahlen bleiben unverändert.
+
 ### Build 12 (06.12.2026)
 
 #### Neu
