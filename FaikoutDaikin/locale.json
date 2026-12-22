@@ -213,7 +213,20 @@
             "Switched to fan only by the window contact – back to the previous mode when all windows are closed.": "Vom Fensterkontakt auf Lüften umgeschaltet – zurück zur vorherigen Betriebsart, wenn alle Fenster zu sind.",
             "Window open – fan only after %d s unless it is closed.": "Fenster offen – nach %d s wird auf Lüften umgeschaltet, wenn es nicht geschlossen wird.",
             "Cooling: fan, heating: turn down": "Kühlen: Lüften, Heizen: herunterregeln",
-            "\"Cooling: fan, heating: turn down\": switches to fan only while cooling and only turns down while heating – for multi-split systems, where no indoor unit can run as a fan while another one is heating.": "„Kühlen: Lüften, Heizen: herunterregeln“: Beim Kühlen wird auf Lüften umgeschaltet, beim Heizen nur heruntergeregelt – für Multisplit-Anlagen, bei denen kein Innengerät lüften kann, solange ein anderes heizt."
+            "\"Cooling: fan, heating: turn down\": switches to fan only while cooling and only turns down while heating – for multi-split systems, where no indoor unit can run as a fan while another one is heating.": "„Kühlen: Lüften, Heizen: herunterregeln“: Beim Kühlen wird auf Lüften umgeschaltet, beim Heizen nur heruntergeregelt – für Multisplit-Anlagen, bei denen kein Innengerät lüften kann, solange ein anderes heizt.",
+            "Messages": "Meldungen",
+            "Message when the Faikout is not reachable": "Meldung, wenn der Faikout nicht erreichbar ist",
+            "Writes a warning to the message window of Symcon when the Faikout goes offline, sends nothing for a longer time or the air conditioner does not answer it – and another message as soon as everything is back. Status and variables show this in any case.": "Schreibt eine Warnung ins Meldungsfenster von Symcon, wenn der Faikout offline geht, länger nichts sendet oder das Klimagerät ihm nicht antwortet – und eine weitere Meldung, sobald alles wieder da ist. Status und Variablen zeigen das in jedem Fall.",
+            "The Faikout is offline (no connection to the MQTT server).": "Der Faikout ist offline (keine Verbindung zum MQTT-Server).",
+            "The Faikout has not sent anything for more than %d minutes.": "Der Faikout hat seit mehr als %d Minuten nichts gesendet.",
+            "The air conditioner does not answer the Faikout.": "Das Klimagerät antwortet dem Faikout nicht.",
+            "Faikout and air conditioner are reachable again.": "Faikout und Klimagerät sind wieder erreichbar.",
+            "Operating state": "Betriebszustand",
+            "Waits": "Wartet",
+            "Heats": "Heizt",
+            "Cools": "Kühlt",
+            "Dries": "Entfeuchtet",
+            "Ventilates": "Lüftet"
         }
     }
 }

@@ -26,6 +26,8 @@ final class FaikoutCatalog
      * Display kinds: see FaikoutDaikin::Presentation().
      */
     public const VALUES = [
+        // derived by the module from power, mode and compressor frequency (only if the unit reports "comp")
+        'status_state'      => [self::GROUP_OPERATION, 'Operating state', VARIABLETYPE_INTEGER, 'state', 9, true],
         'status_power'      => [self::GROUP_OPERATION, 'Power', VARIABLETYPE_BOOLEAN, 'onoff', 10, true],
         'status_mode'       => [self::GROUP_OPERATION, 'Mode', VARIABLETYPE_INTEGER, 'mode', 11, true],
         'status_temp'       => [self::GROUP_OPERATION, 'Target temperature', VARIABLETYPE_FLOAT, 'temp', 12, true],

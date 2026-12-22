@@ -2,7 +2,7 @@
 
 Symcon-Modul für Daikin-Klimageräte mit einem **Faikout**-Modul (früher **Faikin**). Der Faikout ist eine kleine ESP32-Platine, die an die Service-Schnittstelle des Innengeräts (S21 bzw. X50) gesteckt wird und das Klimagerät lokal über MQTT bereitstellt – ohne Daikin-Cloud.
 
-**Aktuelle Version:** 2.1 (Build 13)
+**Aktuelle Version:** 2.1 (Build 14)
 
 Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzki.faikin4daikin) von Kris, der die Weiterentwicklung seiner Module 2025 beendet und zur Übernahme freigegeben hat ([Forum](https://community.symcon.de/t/supportende-meiner-module/141740)). Danke, Kris, für die Vorarbeit! Der Code ist neu geschrieben. Modul-ID, Befehle (`FAIKIN_…`) und Variablen sind dieselben – es ist ein Update von „Faikin 4 Daikin“, bestehende Instanzen, Variablen und Archive bleiben erhalten.
 
@@ -64,6 +64,10 @@ Pro Klimagerät eine Instanz.
 | Fensterkontakte | Liste der Kontakte und Wartezeit, siehe [Abschnitt 6](#6-fensterkontakte). |
 | Werte auswählen | Haken = Wert anzeigen. Gespeichert wird erst mit „Änderungen übernehmen“. Haken weg löscht die Variable samt Verknüpfungen – außer sie wird archiviert, dann bleibt sie. Wieder anhaken legt sie neu an (mit neuer ID und Position). |
 
+### Meldungen
+
+Im Panel „Meldungen“ lässt sich „Meldung, wenn der Faikout nicht erreichbar ist“ anhaken (Standard: aus). Dann schreibt das Modul **eine** Warnung ins Meldungsfenster von Symcon, wenn der Faikout offline geht, länger als 5 Minuten nichts sendet oder das Klimagerät ihm nicht antwortet – und eine weitere Meldung, sobald alles wieder erreichbar ist. Instanzstatus und die Variablen „Faikout verbunden“ / „Klimagerät erreichbar“ zeigen das unabhängig davon immer.
+
 ### Einstellungen des Faikout
 
 Unter „Einstellungen des Faikout“ im Formular (unten) lassen sich Meldeintervall, **Live-Status** und Meldungen für Home Assistant direkt im Faikout ändern; dazu der Knopf „Faikout neu starten“ (das Klimagerät läuft weiter). Tipp: Mit Live-Status kommen Änderungen sofort, ohne fragt das Modul jede Minute nach. Unter „Status jetzt anfordern“ zeigt das Formular, wie der Faikout eingestellt ist.
@@ -95,6 +99,19 @@ Die Felder sind erst bedienbar, wenn das Modul die Einstellungen gelesen hat: �
 „(aus)“ = standardmäßig nicht angehakt.
 
 Im regelmäßigen Bericht des Faikout stehen Werte, die sich im Berichtszeitraum geändert haben, als Minimum/Mittel/Maximum – das Modul nimmt den Mittelwert. Schaltzustände, die sich im Zeitraum geändert haben, übernimmt es aus dem Bericht nicht, sondern aus der nächsten Statusmeldung.
+
+### Betriebszustand
+
+Meldet das Gerät die Kompressor-Frequenz, legt das Modul die Variable **Betriebszustand** (`status_state`) an. Sie sagt im Klartext, was das Gerät gerade tut:
+
+| Anzeige | Bedeutung |
+|---|---|
+| Aus | Gerät ist ausgeschaltet |
+| Wartet | eingeschaltet, aber der Kompressor steht (Soll erreicht, Abtauen, Pause) |
+| Heizt / Kühlt / Entfeuchtet | Kompressor läuft in dieser Betriebsart (bei „Automatik“ nach der Meldung des Geräts) |
+| Lüftet | Betriebsart Lüften |
+
+Der Wert ist eine Zahl (0–5) und lässt sich archivieren – so sieht man im Verlauf z. B., wie oft das Gerät taktet. Wer ihn nicht braucht, wählt ihn unter „Werte auswählen“ ab.
 
 ### Steuern
 
@@ -202,7 +219,7 @@ FAIKIN_SelectAllValues(int $InstanzID, bool $Show);       // im offenen Formular
 
 ## 10. Fehlersuche
 
-- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 13)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
+- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 14)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
 - **„Noch keine Nachricht“:** MQTT-Einstellungen im Faikout prüfen (Server = IP von Symcon, Benutzer/Passwort der MQTT-Server-Instanz). In der Weboberfläche des Faikout muss MQTT verbunden sein.
 - **Debug:** Im Debug-Fenster der Instanz steht jede Nachricht mit Topic und Inhalt. Bei Problemen bitte einen Ausschnitt davon schicken.
 - **Präsenzsensor („Intelligent Eye“) schaltet die LED des Innengeräts aus:** Das liegt an der Daikin-Schnittstelle, nicht am Modul. Präsenzsensor und LED stehen im Befehl an das Gerät an derselben Stelle; Geräte ohne Präsenzsensor lesen sie als LED-Helligkeit. Hat das Gerät keinen Präsenzsensor: in der Weboberfläche des Faikout den Sensor abschalten (Einstellung `nosensor`) und im Modul den Wert „Präsenzsensor“ abwählen.

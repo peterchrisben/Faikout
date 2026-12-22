@@ -51,6 +51,8 @@ class FaikoutDaikin extends IPSModule
     private const VERIFY_MAX   = 20;     // still not reported → not accepted (seconds)
     private const MODE_LETTERS = [1 => 'H', 2 => 'C', 3 => 'A', 4 => 'F', 5 => 'D'];
     private const MODE_TEXTS   = [1 => 'Heat', 2 => 'Cool', 3 => 'Auto', 4 => 'Fan', 5 => 'Dry'];
+    /** status_state: what the unit is doing right now (from power, mode and compressor frequency) */
+    private const STATE_TEXTS  = [0 => 'Off', 1 => 'Waits', 2 => 'Heats', 3 => 'Cools', 4 => 'Dries', 5 => 'Ventilates'];
     private const FAN_TEXTS    = [-1 => 'Night (quiet)', 0 => 'Auto', 1 => 'Level 1', 2 => 'Level 2', 3 => 'Level 3',
         4 => 'Level 4', 5 => 'Level 5'];
     private const UNITS        = [
@@ -124,6 +126,7 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterPropertyString('WindowContacts', '[]');      // yes/no contacts: VariableID, Inverted
         $this->RegisterPropertyString('WindowValueContacts', '[]'); // contacts with several states: VariableID, OpenValues
         $this->RegisterPropertyInteger('WindowDelay', 60);
+        $this->RegisterPropertyBoolean('NotifyOffline', false);     // message in the Symcon message window when not reachable
         $this->RegisterPropertyInteger('WindowAction', 0);          // 0 = switch off, 1 = only turn down, 2 = fan only, 3 = cooling: fan only, heating: turn down
 
         // Same name as in Kris' module, so a known device ID is kept on update
@@ -151,6 +154,7 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterAttributeInteger('WindowPausedAt', 0);
         $this->RegisterAttributeBoolean('WindowOverride', false);
         $this->RegisterAttributeBoolean('WindowLowered', false);     // turned down (not off) for an open window
+        $this->RegisterAttributeString('NotifiedProblem', '');      // problem a message was written for ('' = none)
         $this->RegisterAttributeInteger('WindowFanMode', 0);         // switched to fan only for an open window: mode before (0 = not)
 
         $this->RegisterTimer('Refresh', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Refresh\', \'\');');
@@ -308,6 +312,7 @@ class FaikoutDaikin extends IPSModule
 
         $prefix = strtolower($parts[0]);
         $suffix = implode('/', array_slice($parts, 2));
+        $raw = self::Text($raw);
         $payload = $this->DecodePayload($raw);
 
         if ($prefix === 'command') {
@@ -330,6 +335,7 @@ class FaikoutDaikin extends IPSModule
         } elseif ($prefix === 'error') {
             $this->HandleError($suffix, $payload, $raw);
         }
+        $this->NotifyReachability();
         return '';
     }
 
@@ -391,6 +397,42 @@ class FaikoutDaikin extends IPSModule
 
     // ------------------------------------------------------------ receiving
 
+    /**
+     * "Operating state" in plain words: Off, Waiting (on, compressor stopped), Heating, Cooling, Drying, Fan only.
+     * Only for units that report the compressor frequency – without it "on" does not tell whether it is working.
+     */
+    private function UpdateOperatingState(array $payload): void
+    {
+        if (array_key_exists('comp', $payload)) {
+            $comp = is_array($payload['comp']) ? ($payload['comp'][1] ?? null) : $payload['comp'];
+            if (is_numeric($comp)) {
+                $this->SetBuffer('Comp', (string) (float) $comp);
+            }
+        }
+        $comp = $this->GetBuffer('Comp');
+        $power = @$this->GetIDForIdent('status_power');
+        $mode = $this->CurrentMode();
+        if ($comp === '' || $power === false || $mode === null) {
+            return;
+        }
+        $modes = FaikoutCatalog::MODES;
+        if (GetValue($power) !== true) {
+            $state = 0;
+        } elseif ($mode === $modes['F']) {
+            $state = 5;
+        } elseif ((float) $comp <= 0) {
+            $state = 1;
+        } elseif ($mode === $modes['D']) {
+            $state = 4;
+        } elseif ($mode === $modes['A']) {
+            $heat = @$this->GetIDForIdent('status_heat'); // in auto mode the unit says which way it works
+            $state = $heat !== false && GetValue($heat) === false ? 3 : 2;
+        } else {
+            $state = $mode === $modes['C'] ? 3 : 2;
+        }
+        $this->StoreValue('status_state', $state);
+    }
+
     /** state/<host>: false = Faikout offline (last will), otherwise its own state. */
     private function HandleDeviceState($payload): void
     {
@@ -451,6 +493,7 @@ class FaikoutDaikin extends IPSModule
                 $this->ApplyTarget(); // heating ↔ cooling: setback / turning down go the other way
             }
         }
+        $this->UpdateOperatingState($payload);
         if ($this->ReadAttributeInteger('WindowFanMode') > 0 && $modeBefore === FaikoutCatalog::MODES['F']
             && $this->CurrentMode() !== FaikoutCatalog::MODES['F']) {
             $this->WindowFanChangedByHand();
@@ -743,6 +786,8 @@ class FaikoutDaikin extends IPSModule
                 return $this->TextIntervals(self::MODE_TEXTS);
             case 'fan':
                 return $this->TextIntervals(self::FAN_TEXTS);
+            case 'state':
+                return $this->TextIntervals(self::STATE_TEXTS);
             case 'text':
                 return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION];
         }
@@ -2010,6 +2055,7 @@ class FaikoutDaikin extends IPSModule
         } elseif ($this->GetStatus() === self::STATUS_NO_PARENT) {
             $this->SetStatus(102);
         }
+        $this->NotifyReachability();
         // Without "livestatus" the Faikout sends state/<host>/status only on mode changes → ask for it
         if (time() - $this->ReadAttributeInteger('LastStatus') >= self::STATUS_AGE) {
             $this->Publish('command/' . $this->Hostname() . '/status', '');
@@ -2027,7 +2073,7 @@ class FaikoutDaikin extends IPSModule
             'QualityOfService' => 0,
             'Retain'           => false,
             'Topic'            => $topic,
-            'Payload'          => $payload
+            'Payload'          => mb_convert_encoding($payload, 'UTF-8', 'ISO-8859-1') // one character per byte, as the MQTT server expects it
         ]));
     }
 
@@ -2037,11 +2083,21 @@ class FaikoutDaikin extends IPSModule
         if ($raw === '') {
             return null;
         }
-        $value = json_decode($raw, true);
-        if ($value === null && strtolower($raw) !== 'null') {
-            $value = json_decode(mb_convert_encoding($raw, 'ISO-8859-1', 'UTF-8'), true);
+        return json_decode($raw, true) ?? $raw;
+    }
+
+    /**
+     * The MQTT server hands over every byte of the payload as one character, so "Büro" arrives as "BÃ¼ro"
+     * (still valid JSON – decoding first would keep the wrong text). Turn it back into UTF-8 where that fits.
+     */
+    private static function Text(string $raw): string
+    {
+        if (!preg_match('/[\x80-\xFF]/', $raw)) {
+            return $raw;
         }
-        return $value ?? $raw;
+        $text = @mb_convert_encoding($raw, 'ISO-8859-1', 'UTF-8');
+        // a "?" more than before = a character beyond one byte, so the text was not delivered byte by byte
+        return is_string($text) && substr_count($text, '?') === substr_count($raw, '?') && mb_check_encoding($text, 'UTF-8') ? $text : $raw;
     }
 
     private function ShortText($payload, string $raw): string
@@ -2081,6 +2137,58 @@ class FaikoutDaikin extends IPSModule
             $variants[] = preg_quote(strtoupper($name), '/');
         }
         return '.*(' . implode('|', array_unique($variants)) . ').*';
+    }
+
+    /**
+     * Optional (property NotifyOffline): one warning in the message window of Symcon when the Faikout or the
+     * air conditioner is not reachable, and one message when everything is back. Status and variables are
+     * unaffected by the option.
+     */
+    private function NotifyReachability(): void
+    {
+        $before = $this->ReadAttributeString('NotifiedProblem');
+        if (!$this->ReadPropertyBoolean('NotifyOffline')) {
+            if ($before !== '') {
+                $this->WriteAttributeString('NotifiedProblem', '');
+            }
+            return;
+        }
+        $problem = $this->ReachabilityProblem();
+        if (($problem === '') === ($before === '')) {
+            return; // nothing new: still fine, or already reported
+        }
+        $this->WriteAttributeString('NotifiedProblem', $problem);
+        switch ($problem) {
+            case 'offline':
+                $this->LogMessage($this->Translate('The Faikout is offline (no connection to the MQTT server).'), KL_WARNING);
+                break;
+            case 'silent':
+                $this->LogMessage(sprintf($this->Translate('The Faikout has not sent anything for more than %d minutes.'), intdiv(self::SILENCE_MAX, 60)), KL_WARNING);
+                break;
+            case 'unit':
+                $this->LogMessage($this->Translate('The air conditioner does not answer the Faikout.'), KL_WARNING);
+                break;
+            default:
+                $this->LogMessage($this->Translate('Faikout and air conditioner are reachable again.'), KL_NOTIFY);
+        }
+    }
+
+    /** '' = reachable, otherwise 'offline' (last will), 'silent' (no message) or 'unit' (Faikout up, unit does not answer) */
+    private function ReachabilityProblem(): string
+    {
+        if ($this->Hostname() === '') {
+            return '';
+        }
+        if ($this->GetStatus() === self::STATUS_SILENT) {
+            return 'silent';
+        }
+        foreach (['state_up' => 'offline', 'status_online' => 'unit'] as $ident => $problem) {
+            $id = @$this->GetIDForIdent($ident);
+            if ($id !== false && IPS_GetVariable($id)['VariableUpdated'] > 0 && GetValue($id) === false) {
+                return $problem;
+            }
+        }
+        return '';
     }
 
     private function Hostname(): string

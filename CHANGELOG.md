@@ -2,6 +2,15 @@
 
 ## Version 2.1
 
+### Build 14 (22.12.2026)
+
+#### Neu
+- **Betriebszustand** (`status_state`): Aus, Wartet, Heizt, Kühlt, Entfeuchtet, Lüftet – aus Ein/Aus, Betriebsart und Kompressor-Frequenz. Nur bei Geräten, die die Kompressor-Frequenz melden; abwählbar unter „Werte auswählen“.
+- **Panel „Meldungen“** mit dem Haken „Meldung, wenn der Faikout nicht erreichbar ist“ (Standard aus): eine Warnung im Meldungsfenster, wenn der Faikout offline geht, verstummt oder das Klimagerät nicht antwortet, und eine Meldung, wenn alles wieder da ist.
+
+#### Behoben
+- **Umlaute** in Texten vom Faikout (z. B. Fehlertexte, Name des BLE-Sensors) kamen als „BÃ¼ro“ statt „Büro“ an. Der MQTT-Server liefert jedes Byte als eigenes Zeichen; das wird jetzt vor dem Auswerten zurückgewandelt, beim Senden umgekehrt.
+
 ### Build 13 (12.12.2026)
 
 #### Neu

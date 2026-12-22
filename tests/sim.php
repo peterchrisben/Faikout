@@ -1056,6 +1056,66 @@ SetValueBoolean($wmc, false);
 $c = commands($wm);
 check('Auswahl 3, Kühlen: Fenster zu → wieder Kühlen', in_array(['command/MixAC', ['mode' => 'C']], $c, true), json_encode($c));
 
+// ---------------------------------------------------------------- 23 umlauts, message when not reachable, operating state (Build 14)
+// The MQTT server hands over one character per byte: "Büro" arrives as "BÃ¼ro"
+$bytes = static fn (string $utf8): string => mb_convert_encoding($utf8, 'UTF-8', 'ISO-8859-1');
+$um = Stub::CreateInstance($class, ['Hostname' => 'UmAC', 'AllowControl' => true]);
+receive($um, 'state/UmAC/status', $plain);
+Stub::$instances[$um]->ReceiveData(json_encode(['Topic' => 'error/UmAC/failed-set', 'Payload' => $bytes('{"description":"Gerät im Büro lehnt ab"}')]));
+check('Umlaute: Fehlertext richtig gelesen', str_contains((string) val($um, 'error_failed_set'), 'Gerät im Büro'), (string) val($um, 'error_failed_set'));
+Stub::$instances[$um]->ReceiveData(json_encode(['Topic' => 'state/UmAC/status', 'Payload' => '{"temp":23.5}']));
+check('ohne Umlaute unverändert', val($um, 'status_temp') === 23.5);
+Stub::$instances[$um]->ReceiveData(json_encode(['Topic' => 'error/UmAC/failed-set', 'Payload' => '{"description":"Büro € direkt"}']));
+check('schon richtiges UTF-8 bleibt', str_contains((string) val($um, 'error_failed_set'), 'Büro € direkt'), (string) val($um, 'error_failed_set'));
+
+// operating state
+$os = Stub::CreateInstance($class, ['Hostname' => 'StateAC']);
+receive($os, 'state/StateAC/status', ['online' => true, 'power' => true, 'mode' => 'H', 'temp' => 22.0]);
+check('Betriebszustand: ohne Kompressor-Frequenz keine Variable', vid($os, 'status_state') === 0);
+receive($os, 'state/StateAC/status', ['comp' => 45]);
+check('Betriebszustand: Heizt', val($os, 'status_state') === 2);
+receive($os, 'state/StateAC/status', ['comp' => 0]);
+check('Betriebszustand: Wartet (an, Kompressor steht)', val($os, 'status_state') === 1);
+receive($os, 'state/StateAC/status', ['mode' => 'C', 'comp' => 30]);
+check('Betriebszustand: Kühlt', val($os, 'status_state') === 3);
+receive($os, 'state/StateAC/status', ['mode' => 'D']);
+check('Betriebszustand: Entfeuchtet', val($os, 'status_state') === 4);
+receive($os, 'state/StateAC/status', ['mode' => 'F', 'comp' => 0]);
+check('Betriebszustand: Lüftet', val($os, 'status_state') === 5);
+receive($os, 'state/StateAC/status', ['mode' => 'A', 'comp' => 20, 'heat' => false]);
+check('Betriebszustand: Automatik + heat false → Kühlt', val($os, 'status_state') === 3);
+receive($os, 'state/StateAC/status', ['heat' => true]);
+check('Betriebszustand: Automatik + heat true → Heizt', val($os, 'status_state') === 2);
+receive($os, 'state/StateAC/status', ['power' => false]);
+check('Betriebszustand: Aus', val($os, 'status_state') === 0);
+receive($os, 'Faikout/StateAC', ['power' => 1, 'comp' => [10, 35, 60]]);
+receive($os, 'state/StateAC/status', ['power' => true, 'mode' => 'H']);
+check('Betriebszustand: Mittelwert aus dem Bericht zählt', val($os, 'status_state') === 2);
+
+// message when not reachable
+$logs = static fn (): array => array_values(array_filter(Stub::$log, static fn ($l) => str_contains($l, '[LOG')));
+$nf = Stub::CreateInstance($class, ['Hostname' => 'NoteAC']);
+receive($nf, 'state/NoteAC', ['up' => true, 'id' => 'AABBCCDDEEFF']);
+Stub::$log = [];
+receive($nf, 'state/NoteAC', false);
+check('Meldung aus (Standard): nichts im Meldungsfenster', $logs() === [], json_encode($logs()));
+receive($nf, 'state/NoteAC', ['up' => true]);
+prop($nf, 'NotifyOffline', true);
+Stub::$log = [];
+receive($nf, 'state/NoteAC', false);
+check('Meldung an: Faikout offline → eine Warnung', count($logs()) === 1 && str_contains($logs()[0], 'offline'), json_encode($logs()));
+receive($nf, 'state/NoteAC', false);
+Stub::$instances[$nf]->RequestAction('Refresh', 0);
+check('kein zweites Mal', count($logs()) === 1, json_encode($logs()));
+receive($nf, 'state/NoteAC', ['up' => true]);
+check('wieder da → Erledigt-Meldung', count($logs()) === 2 && str_contains($logs()[1], 'wieder erreichbar'), json_encode($logs()));
+receive($nf, 'state/NoteAC/status', ['online' => false]);
+check('Klimagerät antwortet nicht → Warnung', count($logs()) === 3 && str_contains($logs()[2], 'antwortet dem Faikout nicht'), json_encode($logs()));
+receive($nf, 'state/NoteAC/status', ['online' => true]);
+check('Klimagerät wieder da → Erledigt-Meldung', count($logs()) === 4);
+$form = json_decode(Stub::$instances[$nf]->GetConfigurationForm(), true);
+check('Formular: Panel Meldungen mit Haken', findItem($form['elements'], 'NotifyOffline') !== null);
+
 // ---------------------------------------------------------------- 14 English console
 Stub::LoadLocale($dir, false);
 $en = Stub::CreateInstance($class, ['Hostname' => 'GuestAC']);

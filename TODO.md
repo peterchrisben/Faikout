@@ -40,3 +40,6 @@
 | Regelwerte als ganze Gruppe | heat.over/back auf 2/2 senden → nach „Einstellungen neu laden“ stehen 2/2, t.heatmax unverändert (Martin, Detlev) | Build 11 | offen |
 | Fenster: Auf Lüften umschalten | Kühlen an, Fenster auf → nach Wartezeit Lüften, Klappen bleiben offen; Fenster zu → wieder Kühlen (muckel) | Build 12 | offen |
 | Fenster: Kühlen Lüften / Heizen herunterregeln | Heizen an, Fenster auf → Sollwert am Gerät aufs Minimum, Gerät bleibt an; im Sommer beim Kühlen → Lüften (muckel, Multisplit) | Build 13 | offen |
+| Umlaute | Text mit Umlaut vom Faikout (z. B. BLE-Sensor „Büro“ oder Fehlertext) kommt richtig an | Build 14 | offen |
+| Meldung nicht erreichbar | Haken unter „Meldungen“ setzen, Faikout stromlos → genau eine Warnung im Meldungsfenster, nach dem Einschalten eine Erledigt-Meldung | Build 14 | offen |
+| Betriebszustand | Beim Heizen „Heizt“, bei erreichtem Soll (Kompressor 0 Hz) „Wartet“, aus = „Aus“ | Build 14 | offen |

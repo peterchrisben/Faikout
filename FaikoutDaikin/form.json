@@ -222,6 +222,21 @@
         },
         {
             "type": "ExpansionPanel",
+            "caption": "Messages",
+            "items": [
+                {
+                    "type": "CheckBox",
+                    "name": "NotifyOffline",
+                    "caption": "Message when the Faikout is not reachable"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Writes a warning to the message window of Symcon when the Faikout goes offline, sends nothing for a longer time or the air conditioner does not answer it – and another message as soon as everything is back. Status and variables show this in any case."
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "caption": "Select values",
             "items": [
                 {
