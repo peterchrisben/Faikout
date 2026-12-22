@@ -43,3 +43,6 @@
 | Umlaute | Text mit Umlaut vom Faikout (z. B. BLE-Sensor „Büro“ oder Fehlertext) kommt richtig an | Build 14 | offen |
 | Meldung nicht erreichbar | Haken unter „Meldungen“ setzen, Faikout stromlos → genau eine Warnung im Meldungsfenster, nach dem Einschalten eine Erledigt-Meldung | Build 14 | offen |
 | Betriebszustand | Beim Heizen „Heizt“, bei erreichtem Soll (Kompressor 0 Hz) „Wartet“, aus = „Aus“ | Build 14 | offen |
+| Push: Test | Ziel wählen (Kachel-Visu), „Test-Push senden“ → Nachricht kommt auf dem Handy an, Ergebniszeile zeigt „Test gesendet an …“ | Build 15 | offen |
+| Push: nicht erreichbar | Schalter an, Faikout stromlos → genau ein Push mit Name und Grund | Build 15 | offen |
+| Push: Text bearbeiten | Dialog öffnen, Text ändern → Vorschau folgt, „Test senden“ schickt den geänderten Text, nach „Änderungen übernehmen“ bleibt er | Build 15 | offen |

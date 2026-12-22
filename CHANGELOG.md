@@ -2,6 +2,11 @@
 
 ## Version 2.1
 
+### Build 15 (23.12.2026)
+
+#### Neu
+- **Push-Nachrichten** im Panel „Meldungen“ (alle ab Werk aus): Ziele Kachel-Visualisierung, WebFront oder Pushover (bis zu zwei), „Test-Push senden“. Drei Meldungen, jede mit Schalter und eigenem Text („Text bearbeiten …“ mit Platzhaltern, Vorschau, Standardtext, Test senden): Nicht erreichbar, Fehler des Klimageräts, Abgelehnte Änderung. Gleiches Muster wie im Modul EMS-ESP.
+
 ### Build 14 (22.12.2026)
 
 #### Neu

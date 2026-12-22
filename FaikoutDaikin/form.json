@@ -232,6 +232,86 @@
                 {
                     "type": "Label",
                     "caption": "Writes a warning to the message window of Symcon when the Faikout goes offline, sends nothing for a longer time or the air conditioner does not answer it – and another message as soon as everything is back. Status and variables show this in any case."
+                },
+                {
+                    "type": "Label",
+                    "caption": "Push messages",
+                    "bold": true
+                },
+                {
+                    "type": "RowLayout",
+                    "valign": "bottom",
+                    "items": [
+                        {
+                            "type": "SelectInstance",
+                            "name": "PushTarget1",
+                            "caption": "Target (visualization or Pushover)",
+                            "width": "320px",
+                            "onChange": "IPS_RequestAction($id, 'TargetKind', json_encode(['PushTarget1Kind', $PushTarget1]));"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "PushTarget1Kind",
+                            "caption": ""
+                        }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "valign": "bottom",
+                    "items": [
+                        {
+                            "type": "SelectInstance",
+                            "name": "PushTarget2",
+                            "caption": "Further target (optional)",
+                            "width": "320px",
+                            "onChange": "IPS_RequestAction($id, 'TargetKind', json_encode(['PushTarget2Kind', $PushTarget2]));"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "PushTarget2Kind",
+                            "caption": ""
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Choose a tile visualization, WebFront or Pushover instance. With a visualization the message goes to all devices with \"Receive notifications\", with Pushover to the devices of the Pushover account.",
+                    "italic": true
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "Button",
+                            "caption": "Send test push",
+                            "onClick": "IPS_RequestAction($id, 'TargetTest', json_encode([$PushTarget1, $PushTarget2]));"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "PushResult",
+                            "caption": ""
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Which messages are sent as push – each with its own text:"
+                },
+                {
+                    "type": "RowLayout",
+                    "name": "PushRowUnreachable",
+                    "items": []
+                },
+                {
+                    "type": "RowLayout",
+                    "name": "PushRowError",
+                    "items": []
+                },
+                {
+                    "type": "RowLayout",
+                    "name": "PushRowRefused",
+                    "items": []
                 }
             ]
         },

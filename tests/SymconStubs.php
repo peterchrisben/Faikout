@@ -288,6 +288,7 @@ class IPSModule
     public function __setProp(string $n, $v): void { $this->props[$n] = $v; }
     public function __timers(): array { return $this->timers; }
     public function __formFields(): array { return $this->formFields; }
+    public function __references(): array { return array_keys($this->references); }
 
     // Properties / Attribute
     protected function RegisterPropertyString($n, $d) { $this->props[$n] ??= (string) $d; }

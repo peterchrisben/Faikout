@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../libs/FaikoutCatalog.php';
 require_once __DIR__ . '/../libs/FaikoutVersion.php';
+require_once __DIR__ . '/../libs/FaikoutPush.php';
 
 /**
  * Daikin air conditioner via a Faikout (formerly Faikin) ESP32 module, connected over MQTT.
@@ -37,6 +38,25 @@ require_once __DIR__ . '/../libs/FaikoutVersion.php';
  */
 class FaikoutDaikin extends IPSModule
 {
+    use FaikoutPush;
+
+    /** Push messages: name => [switch, default title, default text, placeholders, dialog] (German in locale.json). */
+    private const PUSH_MESSAGES = [
+        'Unreachable' => ['Not reachable as push message', 'Air conditioner {Name} not reachable', '{Grund} – since {Seit}.',
+            'Placeholders: {Name} = name of the instance, {Grund} = what is wrong, {Seit} = time. At most 256 characters.',
+            'Push message when not reachable'],
+        'Error'       => ['Error of the air conditioner as push message', 'Air conditioner {Name}: error', '{Fehler}',
+            'Placeholders: {Name} = name of the instance, {Fehler} = error text as reported by the Faikout. At most 256 characters.',
+            'Push message for an error'],
+        'Refused'     => ['Rejected change as push message', 'Air conditioner {Name}: change rejected', '{Meldung}',
+            'Placeholders: {Name} = name of the instance, {Meldung} = which value was not taken over and why. At most 256 characters.',
+            'Push message for a rejected change']
+    ];
+    private const WEBFRONT = '{3565B1F2-8F7B-4311-A4B6-1BF1D868F39E}';
+    private const PUSHOVER = '{CAA4B646-5571-4B72-8897-7A3739B25C99}'; // module "Pushover" (Store), function TUPO_SendMessage
+    private const PUSH_TITLE_MAX = 32;       // longer titles and texts are cut by Symcon (VISU_PostNotification)
+    private const PUSH_TEXT_MAX = 256;
+
     private const MQTT_SERVER  = '{C6D2AEB3-6E1F-4B2E-8E69-3A1A00246850}';
     private const MQTT_TX      = '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}';
     private const ARCHIVE      = '{43192F0B-135B-4CE7-A0A7-1475603F3060}';
@@ -127,6 +147,9 @@ class FaikoutDaikin extends IPSModule
         $this->RegisterPropertyString('WindowValueContacts', '[]'); // contacts with several states: VariableID, OpenValues
         $this->RegisterPropertyInteger('WindowDelay', 60);
         $this->RegisterPropertyBoolean('NotifyOffline', false);     // message in the Symcon message window when not reachable
+        $this->RegisterPropertyInteger('PushTarget1', 0);           // targets of push messages (tile visualization, WebFront, Pushover)
+        $this->RegisterPropertyInteger('PushTarget2', 0);
+        $this->RegisterPushProperties();
         $this->RegisterPropertyInteger('WindowAction', 0);          // 0 = switch off, 1 = only turn down, 2 = fan only, 3 = cooling: fan only, heating: turn down
 
         // Same name as in Kris' module, so a known device ID is kept on update
@@ -233,7 +256,19 @@ class FaikoutDaikin extends IPSModule
 
     public function RequestAction($Ident, $Value)
     {
+        if ($this->HandlePushAction((string) $Ident, is_scalar($Value) ? (string) $Value : '')) {
+            return;
+        }
         switch ($Ident) {
+            case 'TargetTest':
+                $this->TargetTest((string) $Value);
+                return;
+            case 'TargetKind':
+                $field = json_decode((string) $Value, true);
+                if (is_array($field) && in_array($field[0] ?? '', ['PushTarget1Kind', 'PushTarget2Kind'], true)) {
+                    $this->UpdateFormField((string) $field[0], 'caption', $this->TargetKindText((int) ($field[1] ?? 0)));
+                }
+                return;
             case 'Refresh':
                 $this->Refresh();
                 return;
@@ -605,9 +640,7 @@ class FaikoutDaikin extends IPSModule
 
     private function HandleError(string $what, $payload, string $raw): void
     {
-        if (is_array($payload)) {
-            $this->RefusedByDevice($what, $payload);
-        }
+        $refused = is_array($payload) && $this->RefusedByDevice($what, $payload);
         if ($what === 'failed-set') {
             $this->StoreValue('error_failed_set', $this->ShortText($payload, $raw));
             return;
@@ -619,7 +652,12 @@ class FaikoutDaikin extends IPSModule
                 $text = $payload['field'] . ': ' . $text;
             }
         }
-        $this->StoreValue('error_description', ($what !== '' ? $what . ': ' : '') . $text);
+        $text = ($what !== '' ? $what . ': ' : '') . $text;
+        $this->StoreValue('error_description', $text);
+        if ($refused) {
+            return; // already reported as a rejected change
+        }
+        $this->PushIfEnabled('Error', ['{Name}' => IPS_GetName($this->InstanceID), '{Fehler}' => $text]);
     }
 
     // ------------------------------------------------------------ values
@@ -1169,12 +1207,14 @@ class FaikoutDaikin extends IPSModule
     }
 
     /** error/<host>/control {"field", "error"} or failed-set {field: value} for a pending command. */
-    private function RefusedByDevice(string $what, array $payload): void
+    /** Returns true if the message was the refusal of a change sent from here. */
+    private function RefusedByDevice(string $what, array $payload): bool
     {
         $pending = $this->PendingList();
         if ($pending === []) {
-            return;
+            return false;
         }
+        $refused = false;
         foreach (array_keys($pending) as $ident) {
             $field = FaikoutCatalog::CONTROLS[$ident][0] ?? FaikoutCatalog::SETTING_CONTROLS[$ident] ?? '';
             $hit = ($what === 'control' && ($payload['field'] ?? '') === $field) || ($what === 'failed-set' && array_key_exists($field, $payload));
@@ -1182,15 +1222,18 @@ class FaikoutDaikin extends IPSModule
                 $reason = (string) ($payload['error'] ?? $this->Translate('the air conditioner refused the change'));
                 $this->ReportRefusal(sprintf($this->Translate('%s: not accepted – %s'), $this->ValueName($ident), $reason));
                 unset($pending[$ident]);
+                $refused = true;
             }
         }
         $this->SavePending($pending);
+        return $refused;
     }
 
     private function ReportRefusal(string $text): void
     {
         $this->LogMessage($text, KL_WARNING);
         $this->ShowControlResult($text);
+        $this->PushIfEnabled('Refused', ['{Name}' => IPS_GetName($this->InstanceID), '{Meldung}' => $text]);
     }
 
     private function ShowControlResult(string $text): void
@@ -1253,6 +1296,9 @@ class FaikoutDaikin extends IPSModule
         foreach (array_unique($linked) as $id) {
             $this->RegisterReference($id);
             $this->RegisterMessage($id, VM_UPDATE);
+        }
+        foreach ($this->PushTargets() as $id) {
+            $this->RegisterReference($id);
         }
     }
 
@@ -1996,6 +2042,15 @@ class FaikoutDaikin extends IPSModule
                 case 'WindowInfo':
                     $item['caption'] = $this->WindowInfoText();
                     break;
+                case 'PushRowUnreachable':
+                case 'PushRowError':
+                case 'PushRowRefused':
+                    $item = $this->PushElements(substr($item['name'], 7));
+                    break;
+                case 'PushTarget1Kind':
+                case 'PushTarget2Kind':
+                    $item['caption'] = $this->TargetKindText($this->ReadPropertyInteger(substr($item['name'], 0, 11)));
+                    break;
                 case 'LegacyInfo':
                 case 'RevokeLegacy':
                     $item['visible'] = $this->ReadAttributeBoolean('LegacyControl');
@@ -2140,36 +2195,49 @@ class FaikoutDaikin extends IPSModule
     }
 
     /**
-     * Optional (property NotifyOffline): one warning in the message window of Symcon when the Faikout or the
-     * air conditioner is not reachable, and one message when everything is back. Status and variables are
-     * unaffected by the option.
+     * Not reachable (Faikout offline, silent, or the air conditioner does not answer) and reachable again:
+     * each reported once – as a message in the message window of Symcon (property NotifyOffline) and/or as a
+     * push message (switch "Unreachable"). Status and variables are unaffected by both options.
      */
     private function NotifyReachability(): void
     {
         $before = $this->ReadAttributeString('NotifiedProblem');
-        if (!$this->ReadPropertyBoolean('NotifyOffline')) {
-            if ($before !== '') {
-                $this->WriteAttributeString('NotifiedProblem', '');
-            }
-            return;
-        }
         $problem = $this->ReachabilityProblem();
         if (($problem === '') === ($before === '')) {
             return; // nothing new: still fine, or already reported
         }
         $this->WriteAttributeString('NotifiedProblem', $problem);
-        switch ($problem) {
-            case 'offline':
-                $this->LogMessage($this->Translate('The Faikout is offline (no connection to the MQTT server).'), KL_WARNING);
-                break;
-            case 'silent':
-                $this->LogMessage(sprintf($this->Translate('The Faikout has not sent anything for more than %d minutes.'), intdiv(self::SILENCE_MAX, 60)), KL_WARNING);
-                break;
-            case 'unit':
-                $this->LogMessage($this->Translate('The air conditioner does not answer the Faikout.'), KL_WARNING);
-                break;
-            default:
+        $log = $this->ReadPropertyBoolean('NotifyOffline');
+        if ($problem === '') {
+            if ($log) {
                 $this->LogMessage($this->Translate('Faikout and air conditioner are reachable again.'), KL_NOTIFY);
+            }
+            return; // the push message is for the problem only
+        }
+        if ($log) {
+            switch ($problem) {
+                case 'offline':
+                    $this->LogMessage($this->Translate('The Faikout is offline (no connection to the MQTT server).'), KL_WARNING);
+                    break;
+                case 'silent':
+                    $this->LogMessage(sprintf($this->Translate('The Faikout has not sent anything for more than %d minutes.'), intdiv(self::SILENCE_MAX, 60)), KL_WARNING);
+                    break;
+                default:
+                    $this->LogMessage($this->Translate('The air conditioner does not answer the Faikout.'), KL_WARNING);
+            }
+        }
+        $this->PushIfEnabled('Unreachable', ['{Name}' => IPS_GetName($this->InstanceID), '{Grund}' => $this->ReasonText($problem), '{Seit}' => date('H:i')]);
+    }
+
+    private function ReasonText(string $problem): string
+    {
+        switch ($problem) {
+            case 'silent':
+                return $this->Translate('The Faikout sends nothing');
+            case 'unit':
+                return $this->Translate('The air conditioner does not answer');
+            default:
+                return $this->Translate('The Faikout is offline');
         }
     }
 
@@ -2189,6 +2257,134 @@ class FaikoutDaikin extends IPSModule
             }
         }
         return '';
+    }
+
+    // ------------------------------------------------------------ push messages
+
+    /** Selected targets that exist. */
+    private function PushTargets(?array $ids = null): array
+    {
+        $ids = $ids ?? [$this->ReadPropertyInteger('PushTarget1'), $this->ReadPropertyInteger('PushTarget2')];
+        return array_values(array_unique(array_filter($ids, static function ($id): bool {
+            return is_int($id) && $id >= 10000 && IPS_InstanceExists($id);
+        })));
+    }
+
+    /** What a target is: 'webfront', 'pushover', 'tile' (tile visualization) or '' (not supported). */
+    private function TargetKind(int $id): string
+    {
+        if ($id < 10000 || !IPS_InstanceExists($id)) {
+            return '';
+        }
+        $module = IPS_GetInstance($id)['ModuleInfo'];
+        $guid = (string) ($module['ModuleID'] ?? '');
+        $name = (string) ($module['ModuleName'] ?? '');
+        if ($guid === self::WEBFRONT || stripos($name, 'WebFront') !== false) {
+            return 'webfront';
+        }
+        if ($guid === self::PUSHOVER || stripos($name, 'Pushover') !== false) {
+            return 'pushover';
+        }
+        return stripos($name, 'Visu') !== false || stripos($name, 'Tile') !== false || stripos($name, 'Kachel') !== false ? 'tile' : '';
+    }
+
+    /** Text next to a target field: what the module recognised. */
+    private function TargetKindText(int $id): string
+    {
+        if ($id < 10000) {
+            return '';
+        }
+        switch ($this->TargetKind($id)) {
+            case 'tile':
+                return $this->Translate('tile visualization');
+            case 'webfront':
+                return 'WebFront';
+            case 'pushover':
+                return 'Pushover';
+            default:
+                return $this->Translate('is not supported');
+        }
+    }
+
+    /**
+     * Sends a push message to the targets of this instance. Symcon sends it to all devices of a visualization
+     * that have "Receive notifications" ticked, Pushover to the devices of the Pushover account.
+     * Returns the names it went to and the errors.
+     */
+    private function SendPush(string $title, string $text, ?array $targets = null): array
+    {
+        $title = mb_substr(trim($title), 0, self::PUSH_TITLE_MAX);
+        $text = mb_substr(trim($text), 0, self::PUSH_TEXT_MAX);
+        $result = ['sent' => [], 'errors' => []];
+        $targets = $this->PushTargets($targets);
+        if ($targets === []) {
+            $result['errors'][] = $this->Translate('No target is set (panel "Messages").');
+            return $result;
+        }
+        foreach ($targets as $id) {
+            $name = IPS_GetName($id);
+            $kind = $this->TargetKind($id);
+            $function = ['webfront' => 'WFC_PushNotification', 'pushover' => 'TUPO_SendMessage', 'tile' => 'VISU_PostNotification'][$kind] ?? '';
+            if ($function === '') {
+                $result['errors'][] = sprintf($this->Translate('"%s" is not a tile visualization, WebFront or Pushover instance.'), $name);
+                continue;
+            }
+            $ok = false;
+            if (function_exists($function)) {
+                try {
+                    switch ($kind) {
+                        case 'webfront':
+                            $ok = WFC_PushNotification($id, $title, $text, '', 0);
+                            break;
+                        case 'pushover':
+                            $ok = TUPO_SendMessage($id, $title, $text, 0);
+                            break;
+                        default:
+                            $ok = VISU_PostNotification($id, $title, $text, 'Info', 0);
+                    }
+                } catch (Throwable $e) {
+                    $ok = false;
+                    $this->SendDebug('Push ' . $name, $e->getMessage(), 0);
+                }
+            }
+            if ($ok === false) {
+                $result['errors'][] = sprintf($this->Translate('Push to "%s" failed.'), $name);
+            } else {
+                $result['sent'][] = $name;
+            }
+        }
+        return $result;
+    }
+
+    /** Button "Send test push" – with the targets as they are in the form (also before "Apply changes"). */
+    private function TargetTest(string $selection): void
+    {
+        $ids = json_decode($selection, true);
+        $result = $this->SendPush('Faikout Test', sprintf($this->Translate('Test message of "%s" – push messages arrive.'), IPS_GetName($this->InstanceID)),
+            is_array($ids) ? array_map('intval', $ids) : null);
+        $this->UpdateFormField('PushResult', 'caption', $this->PushResultText($result));
+    }
+
+    protected function DeliverPush(string $title, string $text): array
+    {
+        return $this->SendPush($title, $text);
+    }
+
+    /** Values of the placeholders for preview and test: from the current state, else an example. */
+    protected function PushValues(string $name): array
+    {
+        $fill = ['{Name}' => IPS_GetName($this->InstanceID)];
+        switch ($name) {
+            case 'Unreachable':
+                $problem = $this->ReachabilityProblem();
+                return $fill + ['{Grund}' => $this->ReasonText($problem !== '' ? $problem : 'offline'), '{Seit}' => date('H:i')];
+            case 'Error':
+                $id = @$this->GetIDForIdent('error_description');
+                $last = $id !== false ? trim((string) GetValue($id)) : '';
+                return $fill + ['{Fehler}' => $last !== '' ? $last : 'U4: ' . $this->Translate('example of an error text')];
+            default:
+                return $fill + ['{Meldung}' => sprintf($this->Translate('%s: not accepted – %s'), $this->Translate('Target temperature'), $this->Translate('the air conditioner refused the change'))];
+        }
     }
 
     private function Hostname(): string

@@ -2,7 +2,7 @@
 
 Symcon-Modul für Daikin-Klimageräte mit einem **Faikout**-Modul (früher **Faikin**). Der Faikout ist eine kleine ESP32-Platine, die an die Service-Schnittstelle des Innengeräts (S21 bzw. X50) gesteckt wird und das Klimagerät lokal über MQTT bereitstellt – ohne Daikin-Cloud.
 
-**Aktuelle Version:** 2.1 (Build 14)
+**Aktuelle Version:** 2.1 (Build 15)
 
 Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzki.faikin4daikin) von Kris, der die Weiterentwicklung seiner Module 2025 beendet und zur Übernahme freigegeben hat ([Forum](https://community.symcon.de/t/supportende-meiner-module/141740)). Danke, Kris, für die Vorarbeit! Der Code ist neu geschrieben. Modul-ID, Befehle (`FAIKIN_…`) und Variablen sind dieselben – es ist ein Update von „Faikin 4 Daikin“, bestehende Instanzen, Variablen und Archive bleiben erhalten.
 
@@ -67,6 +67,21 @@ Pro Klimagerät eine Instanz.
 ### Meldungen
 
 Im Panel „Meldungen“ lässt sich „Meldung, wenn der Faikout nicht erreichbar ist“ anhaken (Standard: aus). Dann schreibt das Modul **eine** Warnung ins Meldungsfenster von Symcon, wenn der Faikout offline geht, länger als 5 Minuten nichts sendet oder das Klimagerät ihm nicht antwortet – und eine weitere Meldung, sobald alles wieder erreichbar ist. Instanzstatus und die Variablen „Faikout verbunden“ / „Klimagerät erreichbar“ zeigen das unabhängig davon immer.
+
+**Push-Nachrichten** (alle ab Werk aus):
+
+1. Unter „Ziel“ eine Kachel-Visualisierung, ein WebFront oder eine Pushover-Instanz wählen, optional ein zweites Ziel. Bei einer Visualisierung geht die Nachricht an alle Geräte, die dort „Empfange Nachrichten“ angehakt haben. „Test-Push senden“ prüft das sofort, das Ergebnis steht daneben.
+2. Die gewünschten Meldungen einschalten:
+
+| Schalter | Wann |
+|---|---|
+| Nicht erreichbar | Faikout offline, länger als 5 Minuten keine Nachricht oder das Klimagerät antwortet nicht – einmal je Störung, keine Nachricht für „wieder da“ |
+| Fehler des Klimageräts | Der Faikout meldet einen Fehler |
+| Abgelehnte Änderung | Das Gerät übernimmt einen aus Symcon gesendeten Wert nicht |
+
+3. Über „Text bearbeiten …“ lassen sich Titel und Text je Meldung anpassen. Platzhalter wie `{Name}` (Name der Instanz), `{Grund}`, `{Seit}`, `{Fehler}` und `{Meldung}` werden beim Senden ersetzt; die Vorschau zeigt das Ergebnis, „Test senden“ schickt genau diesen Text, „Standardtext“ setzt zurück. Titel höchstens 32, Text höchstens 256 Zeichen.
+
+Die Ziele stehen in jeder Instanz – bei mehreren Klimageräten also je Gerät einstellen. Push und die Meldung im Meldungsfenster sind unabhängig voneinander.
 
 ### Einstellungen des Faikout
 
@@ -219,7 +234,7 @@ FAIKIN_SelectAllValues(int $InstanzID, bool $Show);       // im offenen Formular
 
 ## 10. Fehlersuche
 
-- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 14)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
+- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 15)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
 - **„Noch keine Nachricht“:** MQTT-Einstellungen im Faikout prüfen (Server = IP von Symcon, Benutzer/Passwort der MQTT-Server-Instanz). In der Weboberfläche des Faikout muss MQTT verbunden sein.
 - **Debug:** Im Debug-Fenster der Instanz steht jede Nachricht mit Topic und Inhalt. Bei Problemen bitte einen Ausschnitt davon schicken.
 - **Präsenzsensor („Intelligent Eye“) schaltet die LED des Innengeräts aus:** Das liegt an der Daikin-Schnittstelle, nicht am Modul. Präsenzsensor und LED stehen im Befehl an das Gerät an derselben Stelle; Geräte ohne Präsenzsensor lesen sie als LED-Helligkeit. Hat das Gerät keinen Präsenzsensor: in der Weboberfläche des Faikout den Sensor abschalten (Einstellung `nosensor`) und im Modul den Wert „Präsenzsensor“ abwählen.

@@ -2,7 +2,7 @@
 """Checks locale.json: every English text of the module has a German translation (and nothing else).
 
 Texts are collected from:
-- module.php: ->Translate('…'), BoolPresentation('…', '…'), MODE_TEXTS / FAN_TEXTS / STATE_TEXTS
+- module.php and libs/FaikoutPush.php: ->Translate('…'), PUSH_MESSAGES, BoolPresentation('…', '…'), MODE_TEXTS / FAN_TEXTS / STATE_TEXTS
 - libs/FaikoutCatalog.php: group constants and value names
 - form.json: caption / confirm / label
 Call: python3 tests/check_locale.py
@@ -16,6 +16,7 @@ root = Path(__file__).resolve().parent.parent
 module = root / "FaikoutDaikin"
 php = (module / "module.php").read_text(encoding="utf-8")
 catalog = (root / "libs" / "FaikoutCatalog.php").read_text(encoding="utf-8")
+push = (root / "libs" / "FaikoutPush.php").read_text(encoding="utf-8")
 locale = json.loads((module / "locale.json").read_text(encoding="utf-8"))
 
 STR = r"'((?:[^'\\]|\\.)*)'"
@@ -27,6 +28,9 @@ def unescape(s):
 
 texts = set()
 texts.update(unescape(m) for m in re.findall(r"->Translate\(" + STR + r"\)", php))
+texts.update(unescape(m) for m in re.findall(r"->Translate\(" + STR + r"\)", push))
+for block in re.findall(r"const PUSH_MESSAGES\s*=\s*\[(.*?)\n    \];", php, re.S):
+    texts.update(unescape(x) for x in re.findall(STR, block) if x not in ("Unreachable", "Error", "Refused"))
 for m in re.finditer(r"BoolPresentation\(" + STR + r",\s*" + STR + r"\)", php):
     texts.update(unescape(x) for x in m.groups())
 for block in re.findall(r"const (?:MODE|FAN|STATE)_TEXTS\s*=\s*\[(.*?)\];", php, re.S):

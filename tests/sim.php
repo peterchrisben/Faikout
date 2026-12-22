@@ -1116,6 +1116,67 @@ check('Klimagerät wieder da → Erledigt-Meldung', count($logs()) === 4);
 $form = json_decode(Stub::$instances[$nf]->GetConfigurationForm(), true);
 check('Formular: Panel Meldungen mit Haken', findItem($form['elements'], 'NotifyOffline') !== null);
 
+// ---------------------------------------------------------------- 24 push messages (Build 15)
+class FakeTileVisu extends IPSModule
+{
+}
+$GLOBALS['pushes'] = [];
+function VISU_PostNotification(int $id, string $title, string $text, string $type, int $target): bool
+{
+    $GLOBALS['pushes'][] = [$id, $title, $text];
+    return true;
+}
+$visu = Stub::CreateInstance('FakeTileVisu');
+Stub::$objects[$visu]['name'] = 'Kachel-Visu';
+$pu = Stub::CreateInstance($class, ['Hostname' => 'PushAC', 'AllowControl' => true]);
+Stub::$objects[$pu]['name'] = 'Büro';
+receive($pu, 'state/PushAC', ['up' => true, 'id' => '112233445566']);
+receive($pu, 'state/PushAC/status', $plain);
+$form = json_decode(Stub::$instances[$pu]->GetConfigurationForm(), true);
+$row = findItem($form['elements'], 'UnreachablePush');
+check('Formular: Schalter und Knopf je Meldung', $row !== null && findItem($form['elements'], 'ErrorPush') !== null && findItem($form['elements'], 'RefusedPush') !== null
+    && str_contains(json_encode($form['elements'], JSON_UNESCAPED_UNICODE), 'Text bearbeiten'));
+check('Formular: Standardtexte deutsch', IPS_GetProperty($pu, 'UnreachablePushTitle') === 'Klima {Name} nicht erreichbar' && IPS_GetProperty($pu, 'UnreachablePush') === false);
+receive($pu, 'state/PushAC', false);
+check('Push ab Werk aus: nichts gesendet', $GLOBALS['pushes'] === []);
+receive($pu, 'state/PushAC', ['up' => true]);
+IPS_RequestAction($pu, 'TargetTest', json_encode([0, 0]));
+check('Test ohne Ziel: Hinweis', str_contains(Stub::$instances[$pu]->__formFields()['PushResult']['caption'] ?? '', 'kein Ziel'));
+IPS_RequestAction($pu, 'TargetTest', json_encode([$visu, 0]));
+check('Test-Push an die Kachel-Visu', count($GLOBALS['pushes']) === 1 && $GLOBALS['pushes'][0][0] === $visu
+    && str_contains(Stub::$instances[$pu]->__formFields()['PushResult']['caption'], 'Test gesendet an Kachel-Visu'));
+IPS_RequestAction($pu, 'TargetKind', json_encode(['PushTarget1Kind', $visu]));
+check('Ziel erkannt: Kachel-Visualisierung', Stub::$instances[$pu]->__formFields()['PushTarget1Kind']['caption'] === 'Kachel-Visualisierung');
+IPS_RequestAction($pu, 'TargetKind', json_encode(['PushTarget1Kind', $pu]));
+check('falsches Ziel: wird nicht unterstützt', Stub::$instances[$pu]->__formFields()['PushTarget1Kind']['caption'] === 'wird nicht unterstützt');
+IPS_SetProperty($pu, 'PushTarget1', $visu);
+IPS_SetProperty($pu, 'UnreachablePush', true);
+IPS_SetProperty($pu, 'RefusedPush', true);
+prop($pu, 'ErrorPush', true);
+$GLOBALS['pushes'] = [];
+receive($pu, 'state/PushAC', false);
+check('offline → ein Push mit Name und Grund', count($GLOBALS['pushes']) === 1 && $GLOBALS['pushes'][0][1] === 'Klima Büro nicht erreichbar'
+    && str_contains($GLOBALS['pushes'][0][2], 'Der Faikout ist offline – seit '), json_encode($GLOBALS['pushes'], JSON_UNESCAPED_UNICODE));
+receive($pu, 'state/PushAC', false);
+receive($pu, 'state/PushAC', ['up' => true]);
+check('kein zweiter Push, keiner für „wieder da“', count($GLOBALS['pushes']) === 1);
+receive($pu, 'error/PushAC/fault', ['description' => 'U4 Übertragungsfehler']);
+check('Fehler → Push', count($GLOBALS['pushes']) === 2 && $GLOBALS['pushes'][1][1] === 'Klima Büro: Fehler' && str_contains($GLOBALS['pushes'][1][2], 'U4 Übertragungsfehler'), json_encode($GLOBALS['pushes'], JSON_UNESCAPED_UNICODE));
+RequestAction(vid($pu, 'status_econo'), true);
+receive($pu, 'error/PushAC/control', ['field' => 'econo', 'error' => 'Setting cannot be controlled']);
+check('abgelehnte Änderung → Push', count($GLOBALS['pushes']) === 3 && $GLOBALS['pushes'][2][1] === 'Klima Büro: Änderung abgelehnt' && str_contains($GLOBALS['pushes'][2][2], 'Setting cannot be controlled'), json_encode($GLOBALS['pushes'], JSON_UNESCAPED_UNICODE));
+IPS_RequestAction($pu, 'PushPreview', json_encode(['Unreachable', 'Achtung {Name}', '{Grund}!']));
+check('Vorschau folgt dem Text', str_contains(Stub::$instances[$pu]->__formFields()['UnreachablePushPreview']['caption'], 'Vorschau: Achtung Büro – Der Faikout ist offline!'), Stub::$instances[$pu]->__formFields()['UnreachablePushPreview']['caption'] ?? '');
+IPS_RequestAction($pu, 'PushTest', json_encode(['Unreachable', 'Achtung {Name}', '{Grund}!']));
+check('„Test senden“ schickt genau diesen Text', end($GLOBALS['pushes'])[1] === 'Achtung Büro' && str_contains(Stub::$instances[$pu]->__formFields()['UnreachablePushTestResult']['caption'], 'Test gesendet'));
+IPS_RequestAction($pu, 'PushDefault', 'Unreachable');
+check('„Standardtext“ setzt zurück', Stub::$instances[$pu]->__formFields()['UnreachablePushTitle']['value'] === 'Klima {Name} nicht erreichbar');
+IPS_SetProperty($pu, 'UnreachablePushTitle', str_repeat('x', 50));
+prop($pu, 'UnreachablePushText', '');
+receive($pu, 'state/PushAC', false);
+check('Titel auf 32 Zeichen gekürzt, leerer Text → Standardtext', mb_strlen(end($GLOBALS['pushes'])[1]) === 32 && str_contains(end($GLOBALS['pushes'])[2], 'Der Faikout ist offline'));
+check('Ziel als Referenz angemeldet', in_array($visu, Stub::$instances[$pu]->__references(), true));
+
 // ---------------------------------------------------------------- 14 English console
 Stub::LoadLocale($dir, false);
 $en = Stub::CreateInstance($class, ['Hostname' => 'GuestAC']);
