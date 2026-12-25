@@ -2,7 +2,7 @@
 
 Symcon-Modul für Daikin-Klimageräte mit einem **Faikout**-Modul (früher **Faikin**). Der Faikout ist eine kleine ESP32-Platine, die an die Service-Schnittstelle des Innengeräts (S21 bzw. X50) gesteckt wird und das Klimagerät lokal über MQTT bereitstellt – ohne Daikin-Cloud.
 
-**Aktuelle Version:** 2.1 (Build 15)
+**Aktuelle Version:** 2.1 (Build 16)
 
 Nachfolger von [„Faikin 4 Daikin“](https://github.com/lorbetzki/net.lorbetzki.faikin4daikin) von Kris, der die Weiterentwicklung seiner Module 2025 beendet und zur Übernahme freigegeben hat ([Forum](https://community.symcon.de/t/supportende-meiner-module/141740)). Danke, Kris, für die Vorarbeit! Der Code ist neu geschrieben. Modul-ID, Befehle (`FAIKIN_…`) und Variablen sind dieselben – es ist ein Update von „Faikin 4 Daikin“, bestehende Instanzen, Variablen und Archive bleiben erhalten.
 
@@ -122,9 +122,11 @@ Meldet das Gerät die Kompressor-Frequenz, legt das Modul die Variable **Betrieb
 | Anzeige | Bedeutung |
 |---|---|
 | Aus | Gerät ist ausgeschaltet |
-| Wartet | eingeschaltet, aber der Kompressor steht (Soll erreicht, Abtauen, Pause) |
+| Wartet | eingeschaltet, aber der Kompressor oder der Lüfter dieses Innengeräts steht (Soll erreicht, Abtauen, Pause) |
 | Heizt / Kühlt / Entfeuchtet | Kompressor läuft in dieser Betriebsart (bei „Automatik“ nach der Meldung des Geräts) |
 | Lüftet | Betriebsart Lüften |
+
+**Multisplit:** Die Kompressor-Frequenz gehört zum Außengerät und läuft auch für die anderen Innengeräte. Deshalb zählt ein Innengerät nur dann als „Heizt“/„Kühlt“, wenn auch sein eigener Lüfter dreht (sofern das Gerät die Lüfterdrehzahl meldet). Beim Kühlen lassen manche Geräte den Lüfter weiterlaufen, obwohl sie gerade nicht kühlen – dann steht dort trotzdem „Kühlt“.
 
 Der Wert ist eine Zahl (0–5) und lässt sich archivieren – so sieht man im Verlauf z. B., wie oft das Gerät taktet. Wer ihn nicht braucht, wählt ihn unter „Werte auswählen“ ab.
 
@@ -234,7 +236,7 @@ FAIKIN_SelectAllValues(int $InstanzID, bool $Show);       // im offenen Formular
 
 ## 10. Fehlersuche
 
-- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 15)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
+- **Ganz unten im Formular** steht die installierte Version, z. B. „Faikout 4 Daikin 2.1 (Build 16)“ – so sieht man, ob ein Update angekommen ist. Nach einem Update offene Formulare schließen und neu öffnen.
 - **„Noch keine Nachricht“:** MQTT-Einstellungen im Faikout prüfen (Server = IP von Symcon, Benutzer/Passwort der MQTT-Server-Instanz). In der Weboberfläche des Faikout muss MQTT verbunden sein.
 - **Debug:** Im Debug-Fenster der Instanz steht jede Nachricht mit Topic und Inhalt. Bei Problemen bitte einen Ausschnitt davon schicken.
 - **Präsenzsensor („Intelligent Eye“) schaltet die LED des Innengeräts aus:** Das liegt an der Daikin-Schnittstelle, nicht am Modul. Präsenzsensor und LED stehen im Befehl an das Gerät an derselben Stelle; Geräte ohne Präsenzsensor lesen sie als LED-Helligkeit. Hat das Gerät keinen Präsenzsensor: in der Weboberfläche des Faikout den Sensor abschalten (Einstellung `nosensor`) und im Modul den Wert „Präsenzsensor“ abwählen.

@@ -433,18 +433,23 @@ class FaikoutDaikin extends IPSModule
     // ------------------------------------------------------------ receiving
 
     /**
-     * "Operating state" in plain words: Off, Waiting (on, compressor stopped), Heating, Cooling, Drying, Fan only.
+     * "Operating state" in plain words: Off, Waiting (on, compressor or own fan stopped), Heating, Cooling, Drying, Fan only.
      * Only for units that report the compressor frequency – without it "on" does not tell whether it is working.
      */
     private function UpdateOperatingState(array $payload): void
     {
-        if (array_key_exists('comp', $payload)) {
-            $comp = is_array($payload['comp']) ? ($payload['comp'][1] ?? null) : $payload['comp'];
-            if (is_numeric($comp)) {
-                $this->SetBuffer('Comp', (string) (float) $comp);
+        // "comp" is the compressor of the outdoor unit: with a multi-split it also runs for the other indoor
+        // units. So this unit only counts as working while its own fan turns ("fanrpm", if reported) – muckel, 25.12.2026
+        foreach (['comp' => 'Comp', 'fanrpm' => 'FanRpm'] as $field => $buffer) {
+            if (array_key_exists($field, $payload)) {
+                $value = is_array($payload[$field]) ? ($payload[$field][1] ?? null) : $payload[$field];
+                if (is_numeric($value)) {
+                    $this->SetBuffer($buffer, (string) (float) $value);
+                }
             }
         }
         $comp = $this->GetBuffer('Comp');
+        $fan = $this->GetBuffer('FanRpm');
         $power = @$this->GetIDForIdent('status_power');
         $mode = $this->CurrentMode();
         if ($comp === '' || $power === false || $mode === null) {
@@ -455,7 +460,7 @@ class FaikoutDaikin extends IPSModule
             $state = 0;
         } elseif ($mode === $modes['F']) {
             $state = 5;
-        } elseif ((float) $comp <= 0) {
+        } elseif ((float) $comp <= 0 || ($fan !== '' && (float) $fan <= 0)) {
             $state = 1;
         } elseif ($mode === $modes['D']) {
             $state = 4;

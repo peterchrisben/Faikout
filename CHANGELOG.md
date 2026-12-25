@@ -2,6 +2,11 @@
 
 ## Version 2.1
 
+### Build 16 (25.12.2026)
+
+#### Behoben
+- **Betriebszustand bei Multisplit** (muckel): Alle Innengeräte zeigten „Heizt“, sobald der Kompressor für eines lief. Die Kompressor-Frequenz gehört zum Außengerät; ein Innengerät zählt jetzt nur als arbeitend, wenn auch sein eigener Lüfter dreht (`fanrpm`, sofern gemeldet). Sonst „Wartet“.
+
 ### Build 15 (23.12.2026)
 
 #### Neu

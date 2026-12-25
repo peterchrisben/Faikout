@@ -1088,6 +1088,14 @@ receive($os, 'state/StateAC/status', ['heat' => true]);
 check('Betriebszustand: Automatik + heat true → Heizt', val($os, 'status_state') === 2);
 receive($os, 'state/StateAC/status', ['power' => false]);
 check('Betriebszustand: Aus', val($os, 'status_state') === 0);
+// multi-split: the compressor runs for another indoor unit, the own fan stands still
+receive($os, 'state/StateAC/status', ['power' => true, 'mode' => 'H', 'comp' => 60, 'fanrpm' => 0]);
+check('Multisplit: Kompressor läuft, eigener Lüfter steht → Wartet', val($os, 'status_state') === 1);
+receive($os, 'state/StateAC/status', ['fanrpm' => 850]);
+check('Multisplit: eigener Lüfter läuft → Heizt', val($os, 'status_state') === 2);
+receive($os, 'Faikout/StateAC', ['fanrpm' => [0, 0, 0]]);
+check('Lüfter-Mittelwert 0 aus dem Bericht → Wartet', val($os, 'status_state') === 1);
+receive($os, 'state/StateAC/status', ['fanrpm' => 700, 'power' => false]);
 receive($os, 'Faikout/StateAC', ['power' => 1, 'comp' => [10, 35, 60]]);
 receive($os, 'state/StateAC/status', ['power' => true, 'mode' => 'H']);
 check('Betriebszustand: Mittelwert aus dem Bericht zählt', val($os, 'status_state') === 2);

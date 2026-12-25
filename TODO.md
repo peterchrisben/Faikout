@@ -46,3 +46,4 @@
 | Push: Test | Ziel wählen (Kachel-Visu), „Test-Push senden“ → Nachricht kommt auf dem Handy an, Ergebniszeile zeigt „Test gesendet an …“ | Build 15 | offen |
 | Push: nicht erreichbar | Schalter an, Faikout stromlos → genau ein Push mit Name und Grund | Build 15 | offen |
 | Push: Text bearbeiten | Dialog öffnen, Text ändern → Vorschau folgt, „Test senden“ schickt den geänderten Text, nach „Änderungen übernehmen“ bleibt er | Build 15 | offen |
+| Betriebszustand Multisplit | Ein Innengerät heizt, die anderen haben Soll erreicht (Lüfter aus) → nur das eine zeigt „Heizt“, die anderen „Wartet“ (muckel) | Build 16 | offen |
